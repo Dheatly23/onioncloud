@@ -1,5 +1,6 @@
 //! Error types.
 
+use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::io::Error as IoError;
 use std::num::NonZeroUsize;
 
@@ -19,6 +20,27 @@ impl Default for VariableCellTooLong {
     fn default() -> Self {
         Self {
             len: NonZeroUsize::MAX,
+        }
+    }
+}
+
+/// Cell data does not fit.
+#[derive(Error, Debug, Default)]
+#[error("cell data does not fit {}", MaybeLen(self.len))]
+#[non_exhaustive]
+pub struct CellNotFitError {
+    /// Expected size.
+    /// Set to None if expected length can't be determined.
+    pub(crate) len: Option<NonZeroUsize>,
+}
+
+struct MaybeLen(Option<NonZeroUsize>);
+
+impl Display for MaybeLen {
+    fn fmt(&self, f: &mut Formatter) -> FmtResult {
+        match &self.0 {
+            None => write!(f, "(unknown length)"),
+            Some(i) => write!(f, "(expected length is {i})"),
         }
     }
 }

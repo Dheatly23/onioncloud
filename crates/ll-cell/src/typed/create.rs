@@ -1,7 +1,7 @@
 //! Create cell types.
 
 use std::fmt::{Debug, Formatter, Result as FmtResult, from_fn};
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use base64ct::{Base64Unpadded, Encoding};
 use zerocopy::byteorder::big_endian::U16;
@@ -10,7 +10,7 @@ use zerocopy::{
 };
 
 use crate::cell::{AutoReturnFixed, Cell, CellHeader, TryFromCell};
-use crate::error::{CellCastError, CellFormatError, ZeroCircID};
+use crate::error::{CellCastError, CellFormatError, CellNotFitError, ZeroCircID};
 use crate::fixed::{FIXED_CELL_SIZE, FixedCell};
 use crate::utils::encoded_len;
 
@@ -109,22 +109,53 @@ impl Create2 {
 
     /// Creates new [`Create2`].
     ///
-    /// Returns [`None`] if payload does not fit the cell.
-    #[must_use]
+    /// # Errors
+    ///
+    /// Returns error if payload does not fit the cell.
     #[expect(clippy::cast_possible_truncation)]
-    pub fn new(circuit: NonZeroU32, mut cell: FixedCell, ty: u16, data: &[u8]) -> Option<Self> {
+    pub fn new(
+        circuit: NonZeroU32,
+        mut cell: FixedCell,
+        ty: u16,
+        data: &[u8],
+    ) -> Result<Self, CellNotFitError> {
         if data.len() > FIXED_CELL_SIZE - 4 {
-            return None;
+            return Err(CellNotFitError {
+                len: NonZeroUsize::new(data.len().saturating_add(4)),
+            });
         }
 
         let p: &mut Create2Data = transmute_mut!(cell.data_mut());
         p.ty.set(ty);
         p.len.set(data.len() as u16);
-        let (a, b) = p.data.split_at_mut(data.len());
-        a.copy_from_slice(data);
-        b.fill(0);
+        p.data[..data.len()].copy_from_slice(data);
 
-        Some(Self { circuit, cell })
+        Ok(Self { circuit, cell })
+    }
+
+    /// Creates new [`Create2`] with unset payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns error if payload does not fit the cell.
+    #[expect(clippy::cast_possible_truncation)]
+    pub fn with_len(
+        circuit: NonZeroU32,
+        mut cell: FixedCell,
+        ty: u16,
+        len: usize,
+    ) -> Result<Self, CellNotFitError> {
+        if len > FIXED_CELL_SIZE - 4 {
+            return Err(CellNotFitError {
+                len: NonZeroUsize::new(len.saturating_add(4)),
+            });
+        }
+
+        let p: &mut Create2Data = transmute_mut!(cell.data_mut());
+        p.ty.set(ty);
+        p.len.set(len as u16);
+
+        Ok(Self { circuit, cell })
     }
 
     /// Gets reference to inner.
@@ -181,6 +212,18 @@ impl Create2 {
     #[must_use]
     pub fn payload_len(&self) -> usize {
         self.get_ref().len.get().into()
+    }
+
+    /// Sets payload length.
+    ///
+    /// # Panics
+    ///
+    /// Panics if length is > [`FIXED_CELL_SIZE`] - 4
+    #[inline]
+    #[expect(clippy::cast_possible_truncation)]
+    pub fn set_payload_len(&mut self, len: usize) {
+        assert!(len <= FIXED_CELL_SIZE - 4, "{len} > FIXED_CELL_SIZE - 4");
+        self.get_mut().len.set(len as u16);
     }
 
     /// Unwraps into inner.
@@ -284,21 +327,49 @@ impl Created2 {
 
     /// Creates new [`Created2`].
     ///
-    /// Returns [`None`] if payload does not fit the cell.
-    #[must_use]
+    /// # Errors
+    ///
+    /// Returns error if payload does not fit the cell.
     #[expect(clippy::cast_possible_truncation)]
-    pub fn new(circuit: NonZeroU32, mut cell: FixedCell, data: &[u8]) -> Option<Self> {
+    pub fn new(
+        circuit: NonZeroU32,
+        mut cell: FixedCell,
+        data: &[u8],
+    ) -> Result<Self, CellNotFitError> {
         if data.len() > FIXED_CELL_SIZE - 2 {
-            return None;
+            return Err(CellNotFitError {
+                len: NonZeroUsize::new(data.len().saturating_add(2)),
+            });
         }
 
         let p: &mut Created2Data = transmute_mut!(cell.data_mut());
         p.len.set(data.len() as u16);
-        let (a, b) = p.data.split_at_mut(data.len());
-        a.copy_from_slice(data);
-        b.fill(0);
+        p.data[..data.len()].copy_from_slice(data);
 
-        Some(Self { circuit, cell })
+        Ok(Self { circuit, cell })
+    }
+
+    /// Creates new [`Created2`] with unset payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns error if payload does not fit the cell.
+    #[expect(clippy::cast_possible_truncation)]
+    pub fn with_len(
+        circuit: NonZeroU32,
+        mut cell: FixedCell,
+        len: usize,
+    ) -> Result<Self, CellNotFitError> {
+        if len > FIXED_CELL_SIZE - 2 {
+            return Err(CellNotFitError {
+                len: NonZeroUsize::new(len.saturating_add(2)),
+            });
+        }
+
+        let p: &mut Created2Data = transmute_mut!(cell.data_mut());
+        p.len.set(len as u16);
+
+        Ok(Self { circuit, cell })
     }
 
     /// Gets reference to inner.
@@ -342,6 +413,18 @@ impl Created2 {
     #[must_use]
     pub fn payload_len(&self) -> usize {
         self.get_ref().len.get().into()
+    }
+
+    /// Sets payload length.
+    ///
+    /// # Panics
+    ///
+    /// Panics if length is > [`FIXED_CELL_SIZE`] - 2
+    #[inline]
+    #[expect(clippy::cast_possible_truncation)]
+    pub fn set_payload_len(&mut self, len: usize) {
+        assert!(len <= FIXED_CELL_SIZE - 2, "{len} > FIXED_CELL_SIZE - 2");
+        self.get_mut().len.set(len as u16);
     }
 
     /// Unwraps into inner.
