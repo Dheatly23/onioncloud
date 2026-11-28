@@ -20,6 +20,10 @@ use crate::utils::Timedelta;
 
 /// Circuit request channel buffer size.
 const CIRC_REQ_BUF: usize = 8;
+/// Handshake timeout.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+/// Idle timeout.
+const IDLE_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Configuration for [`ClientHandle`].
 ///
@@ -162,13 +166,14 @@ impl<C: CellCache + Debug> Debug for Inner<C> {
 
 #[derive(Debug, Clone, Copy)]
 enum State {
-    WriteVersions,
+    NegotiateVersions { flags: u8 },
     ReadVersions,
     ReadHandshake { flags: u8 },
     WriteNetinfo,
     Main,
 }
 
+const FLAG_READ_VERSIONS: u8 = 1 << 0;
 const FLAG_READ_HANDSHAKE_CERTS: u8 = 1 << 0;
 const FLAG_READ_HANDSHAKE_AUTH_CHALLENGE: u8 = 1 << 1;
 
@@ -197,8 +202,8 @@ impl<R: HasSpsc, C: CellCache + Clone> ChannelHandle<R> for ClientHandle<R, C> {
 
         let this = inner.get_or_insert_with(|| {
             let mut this = Inner {
-                timeout: args.time(),
-                state: State::WriteVersions,
+                timeout: args.time() + HANDSHAKE_TIMEOUT,
+                state: State::NegotiateVersions { flags: 0 },
                 reader: Reader::new(RWConfig::new(cache.clone())),
                 writer: Writer::new(RWConfig::new(cache.clone())),
             };
@@ -213,33 +218,44 @@ impl<R: HasSpsc, C: CellCache + Clone> ChannelHandle<R> for ClientHandle<R, C> {
         loop {
             trace!(state = ?this.state, "handle inner loop");
             match &mut this.state {
-                State::WriteVersions => {
-                    if !this.writer.write(&mut args)? {
-                        break;
+                State::NegotiateVersions { flags } => {
+                    let mut write_done = this.writer.is_ready();
+                    if !write_done && this.writer.write(&mut args)? {
+                        debug!("sent VERSIONS cell");
+                        write_done = true;
                     }
 
-                    debug!("sent VERSIONS cell");
-                    this.state = State::ReadVersions;
-                }
-                State::ReadVersions => {
-                    let mut cell = cache.cache_b(this.reader.read(&mut args)?);
-                    let Some(cell) = Versions::try_from_cell(&mut cell)? else {
-                        if let Some(cell) = &*cell {
+                    let mut read_done = *flags & FLAG_READ_VERSIONS != 0;
+                    if !read_done {
+                        let mut cell = cache.cache_b(this.reader.read(&mut args)?);
+                        if let Some(cell) = Versions::try_from_cell(&mut cell)? {
+                            trace!("received VERSIONS cell");
+
+                            let lv = LinkVersion::versions_negotiate(
+                                LinkVersion::MIN,
+                                LinkVersion::MAX,
+                                &cell,
+                            )?;
+                            debug!(linkver = lv.0, "version negotiated");
+                            this.reader.config.set_link_version(lv);
+
+                            *flags |= FLAG_READ_VERSIONS;
+                            read_done = true;
+                        } else if let Some(cell) = &cell {
                             return Err(HandshakeErrorInner::ExpectVersions {
                                 id: cell.header.command.into(),
                             }
                             .into());
                         }
+                    }
+
+                    if !write_done || !read_done {
                         break;
-                    };
-                    trace!("received VERSIONS cell");
+                    }
 
-                    let lv =
-                        LinkVersion::versions_negotiate(LinkVersion::MIN, LinkVersion::MAX, &cell)?;
-                    debug!(linkver = lv.0, "version negotiated");
-                    this.reader.config.set_link_version(lv);
-                    this.writer.config.set_link_version(lv);
-
+                    this.writer
+                        .config
+                        .set_link_version(this.reader.config.get_link_version());
                     this.state = State::ReadHandshake { flags: 0 };
                 }
                 State::ReadHandshake { flags } => {
@@ -309,7 +325,7 @@ impl<R: HasSpsc, C: CellCache + Clone> ChannelHandle<R> for ClientHandle<R, C> {
                             .into());
                         }
                         *flags |= FLAG_READ_HANDSHAKE_AUTH_CHALLENGE;
-                    } else if let Some(cell) = &*cell {
+                    } else if let Some(cell) = &cell {
                         return Err(HandshakeErrorInner::UnexpectedCell {
                             id: cell.header.command.into(),
                         }
@@ -325,6 +341,7 @@ impl<R: HasSpsc, C: CellCache + Clone> ChannelHandle<R> for ClientHandle<R, C> {
 
                     debug!("sent NETINFO cell. Handshake finished");
                     this.state = State::Main;
+                    this.timeout = args.time() + IDLE_TIMEOUT;
                 }
                 State::Main => break,
             }
