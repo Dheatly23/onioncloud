@@ -7,14 +7,24 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes.workspace = true
 base64ct.workspace = true
+cipher.workspace = true
+ctr.workspace = true
+curve25519-dalek.workspace = true
 digest.workspace = true
 ed25519-dalek.workspace = true
 onioncloud-ll-cell.workspace = true
+rand_core.workspace = true
+rand.workspace = true
 sha1.workspace = true
 sha2.workspace = true
-thiserror.workspace = true
+sha3.workspace = true
+shake.workspace = true
 signature.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+x25519-dalek.workspace = true
 zerocopy.workspace = true
 
 [dependencies.rsa]

@@ -13,7 +13,7 @@ use zerocopy::byteorder::big_endian::{U16, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, SplitAt, Unaligned};
 
 use crate::error::{CertFormatError, CertValidateError};
-use crate::{EdPublicKey, EdVerifyingKey, Verifier};
+use crate::{EdPublicKey, EdSignature, EdVerifyingKey, Verifier};
 
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, SplitAt)]
 #[repr(C)]
@@ -35,8 +35,6 @@ struct EdCertExtData {
     flags: u8,
     rest: [u8],
 }
-
-type EdCertTail = [u8; 64];
 
 /// Ed25519 preprocessed certificate type.
 ///
@@ -102,7 +100,7 @@ impl<'a> Iterator for EdCert<'a> {
         if self.ix == usize::MAX {
             return None;
         } else if self.n == 0 {
-            if EdCertTail::ref_from_bytes(&self.msg.rest[self.ix..]).is_ok() {
+            if EdSignature::ref_from_bytes(&self.msg.rest[self.ix..]).is_ok() {
                 return None;
             }
             self.ix = usize::MAX;
@@ -188,7 +186,7 @@ impl<'a> EdCert<'a> {
             panic!("invalid certificate format");
         };
         let (head, tail) = s.via_immutable();
-        let Ok(tail) = EdCertTail::ref_from_bytes(tail) else {
+        let Ok(tail) = EdSignature::ref_from_bytes(tail) else {
             panic!("invalid certificate format");
         };
         pk.verify(head.as_bytes(), &tail.into())
