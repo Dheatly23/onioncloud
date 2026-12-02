@@ -8,7 +8,8 @@ use zerocopy::{
 
 use crate::traits::RelayVersion;
 
-const DATA_SIZE: usize = FIXED_CELL_SIZE - 11;
+/// V0 maximum data size.
+pub const DATA_SIZE: usize = FIXED_CELL_SIZE - 11;
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
 #[repr(C)]
