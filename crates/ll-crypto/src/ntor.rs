@@ -1,9 +1,9 @@
 //! Ntor handshake.
+#![allow(clippy::default_trait_access)]
 
 use std::mem::size_of;
 use std::num::NonZeroU32;
 
-use cipher::{KeyIvInit, StreamCipher};
 use onioncloud_ll_cell::cache::{Cached, CellCache};
 use onioncloud_ll_cell::error::CellNotFitError;
 use onioncloud_ll_cell::typed::{Create2, Created2};
@@ -14,7 +14,7 @@ use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes, KnownLayout, Unaligne
 use crate::error::HandshakeError;
 use crate::{
     Cipher256, CipherKey256, ConstantTimeEq, CurvePublicKey, CurveSecretKey, CurveSharedSecret,
-    Digest, EdPublicKey, ExtendableOutput, Sha3, Sha3Output, Shake256,
+    Digest, EdPublicKey, ExtendableOutput, KeyIvInit, Sha3, Sha3Output, Shake256, StreamCipher,
 };
 
 const NTOR3_EXTRA_LEN: usize = size_of::<Ntor3ReqHeader>() + size_of::<Sha3Output>();
@@ -49,6 +49,7 @@ pub struct Ntor3ClientRequest {
 
 impl Ntor3ClientInit {
     /// Initialize client handshake request.
+    #[must_use]
     pub fn new(relay_id: &EdPublicKey, key_id: &EdPublicKey) -> Self {
         let pk_b = CurvePublicKey::from(*key_id);
         let sk_x = CurveSecretKey::random_from_rng(&mut UnwrapErr(SysRng));
@@ -104,7 +105,7 @@ impl Ntor3ClientInit {
         let (data, tail) = Sha3Output::mut_from_suffix(data).unwrap();
         data.copy_from_slice(client_msg);
 
-        Cipher256::new(&self.enc.into(), &Default::default()).apply_keystream(data);
+        Cipher256::new(&self.enc.into(), &Default::default()).unchecked_apply_keystream(data);
         *tail = ntor3_client_mac(&self.i.i, &self.mac, data);
         Ntor3ClientRequest {
             i: self.i,
@@ -131,7 +132,7 @@ impl Ntor3ClientRequest {
         }
 
         let Ntor3DerivedKeys { enc } = ntor3_keystream(&self.i.i, &xy, pk_y.as_bytes());
-        Cipher256::new(&enc.into(), &Default::default()).apply_keystream(data);
+        Cipher256::new(&enc.into(), &Default::default()).unchecked_apply_keystream(data);
 
         Ok((data,))
     }

@@ -7,7 +7,7 @@ use rsa::pkcs1v15::Pkcs1v15Sign;
 use zerocopy::byteorder::big_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
-use crate::error::{CertFormatError, CertValidateError};
+use crate::error::{CertFormatError, CertValidateError, CertValidateErrorInner};
 use crate::{EdPublicKey, RsaPublicKey, Sha256};
 
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
@@ -109,7 +109,7 @@ impl<'a> RsaCert<'a> {
             &hasher.finalize(),
             &self.msg.sig,
         )
-        .map_err(|_| CertValidateError)
+        .map_err(|_| CertValidateErrorInner::Signature.into())
     }
 }
 

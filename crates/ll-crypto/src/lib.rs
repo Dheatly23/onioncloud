@@ -3,12 +3,15 @@
 pub mod certs;
 pub mod error;
 pub mod ntor;
+pub mod onion;
 #[cfg(any(test, feature = "test-keys"))]
 pub mod test_keys;
 
 use curve25519_dalek::edwards::EdwardsPoint;
 use curve25519_dalek::montgomery::MontgomeryPoint;
 
+#[doc(no_inline)]
+pub use cipher::{KeyIvInit, StreamCipher};
 #[doc(no_inline)]
 pub use digest::{Digest, ExtendableOutput};
 #[doc(no_inline)]

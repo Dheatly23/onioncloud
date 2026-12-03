@@ -15,6 +15,7 @@ curve25519-dalek.workspace = true
 digest.workspace = true
 ed25519-dalek.workspace = true
 onioncloud-ll-cell.workspace = true
+onioncloud-ll-relay-cell.workspace = true
 rand_core.workspace = true
 rand.workspace = true
 sha1.workspace = true
@@ -27,13 +28,22 @@ thiserror.workspace = true
 x25519-dalek.workspace = true
 zerocopy.workspace = true
 
+[dependencies.polyval]
+workspace = true
+optional = true
+
 [dependencies.rsa]
 workspace = true
 features = [
   "pkcs1v15"
 ]
 
+[dependencies.universal-hash]
+workspace = true
+optional = true
+
 [dev-dependencies]
+onioncloud-ll-relay-cell.workspace = true
 tracing.workspace = true
 
 [dev-dependencies.test-log]
@@ -43,4 +53,8 @@ features = [
 ]
 
 [features]
+cgo = [
+  "dep:polyval",
+  "dep:universal-hash",
+]
 test-keys = []

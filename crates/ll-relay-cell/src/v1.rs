@@ -12,8 +12,17 @@ use zerocopy::{
 
 use crate::traits::RelayVersion;
 
+/// V1 payload size.
+const PAYLOAD_SIZE: usize = FIXED_CELL_SIZE - 16;
 /// V1 maximum data size.
-const DATA_SIZE: usize = FIXED_CELL_SIZE - 16 - 1 - 2 - 2;
+const DATA_SIZE: usize = PAYLOAD_SIZE - 1 - 2 - 2;
+
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
+#[repr(C)]
+struct EncryptedData {
+    tag: [u8; 16],
+    payload: [u8; PAYLOAD_SIZE],
+}
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
 #[repr(C)]
@@ -96,5 +105,32 @@ impl V1 {
     #[must_use]
     pub fn tag_mut<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8; 16] {
         &mut Self::get_mut(cell).tag
+    }
+
+    /// Gets reference to encrypted payload.
+    #[inline]
+    #[must_use]
+    pub fn payload<'a>(&self, cell: &'a FixedCell) -> &'a [u8; PAYLOAD_SIZE] {
+        let p: &EncryptedData = transmute_ref!(cell.data());
+        &p.payload
+    }
+
+    /// Gets mutable reference to encrypted payload.
+    #[inline]
+    #[must_use]
+    pub fn payload_mut<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8; PAYLOAD_SIZE] {
+        let p: &mut EncryptedData = transmute_mut!(cell.data_mut());
+        &mut p.payload
+    }
+
+    /// Splits cell into tag and payload.
+    #[inline]
+    #[must_use]
+    pub fn split_tag_payload_mut<'a>(
+        &self,
+        cell: &'a mut FixedCell,
+    ) -> (&'a mut [u8; 16], &'a mut [u8; PAYLOAD_SIZE]) {
+        let p: &mut EncryptedData = transmute_mut!(cell.data_mut());
+        (&mut p.tag, &mut p.payload)
     }
 }
