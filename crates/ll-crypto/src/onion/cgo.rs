@@ -8,7 +8,7 @@ use std::mem::replace;
 use std::slice::from_ref;
 
 use aes::Aes128;
-use cipher::{BlockCipherDecrypt, BlockCipherEncrypt};
+use cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use onioncloud_ll_cell::fixed::{FIXED_CELL_SIZE, FixedCell};
 use onioncloud_ll_relay_cell::RelayVersion;
 use onioncloud_ll_relay_cell::v1::{PAYLOAD_SIZE, V1};
@@ -20,9 +20,7 @@ use super::{
     OnionFirstLayerForward, OnionLastLayerBackward, OnionLayerBackward, OnionLayerForward,
 };
 use crate::error::CryptoError;
-use crate::{
-    Cipher128, CipherKey128, ConstantTimeEq, Digest, KeyIvInit, Sha1, Sha1Output, StreamCipher,
-};
+use crate::{CipherKey128, ConstantTimeEq, Digest, KeyIvInit, StreamCipher};
 
 /// Tag type.
 pub type Tag = [u8; 16];
@@ -154,7 +152,7 @@ impl CgoOnionLayerBackward {
     /// Creates new [`CgoOnionLayerBackward`].
     #[inline]
     pub fn new(keys: CgoKeys) -> Self {
-        CgoOnionLastLayerBackward::new(keys).strip_first()
+        CgoOnionLastLayerBackward::new(keys).strip_last()
     }
 }
 
@@ -239,7 +237,7 @@ impl OnionLastLayerBackward for CgoOnionLastLayerBackward {
     }
 
     #[inline]
-    fn strip_first(self) -> Self::Stripped {
+    fn strip_last(self) -> Self::Stripped {
         CgoOnionLayerBackward {
             forward: self.forward.not_end(),
             backward: self.backward.not_end(),
@@ -275,7 +273,7 @@ impl CgoCoreEnd {
     #[inline]
     fn new(data: UivData) -> Self {
         Self {
-            uiv,
+            uiv: data,
             last_tag: [0; _],
         }
     }
@@ -283,7 +281,7 @@ impl CgoCoreEnd {
     #[inline]
     fn dec(&mut self, ad: u8, cell: &mut FixedCell) -> Result<(), CryptoError> {
         let tag = replace(&mut self.last_tag, *V1.tag(cell));
-        if !UivState::new(&self.uiv).dec_update(&tag, ad, cell) {
+        if !UivState::new(&self.uiv).dec_update(&mut self.uiv, &tag, ad, cell) {
             return Err(CryptoError);
         }
         Ok(())
@@ -292,7 +290,7 @@ impl CgoCoreEnd {
     #[inline]
     fn enc(&mut self, ad: u8, cell: &mut FixedCell) -> Result<(), CryptoError> {
         let tag = replace(&mut self.last_tag, *V1.tag(cell));
-        if !UivState::new(&self.uiv).enc_update(&tag, ad, cell) {
+        if !UivState::new(&self.uiv).enc_update(&mut self.uiv, &tag, ad, cell) {
             return Err(CryptoError);
         }
         Ok(())
@@ -330,7 +328,7 @@ impl EtState {
         block1[0] = t.1;
         *<&mut [u8; 15]>::try_from(&mut block1[1..]).unwrap() = t.2[..15].try_into().unwrap();
 
-        ku.update(from_ref(block1.into()));
+        ku.update(from_ref((&block1).into()));
         ku.update_padded(&t.2[15..]);
         ku.finalize().into()
     }
@@ -344,12 +342,12 @@ impl EtState {
 
     #[inline(always)]
     fn enc(&self, t: EtTweak<'_>, m: &mut Block) {
-        Self::enc_inner(&self.kb, Self::calc_hash(self.ku.clone(), t));
+        Self::enc_inner(&self.kb, Self::calc_hash(self.ku.clone(), t), m);
     }
 
     #[inline(always)]
     fn enc_final(self, t: EtTweak<'_>, m: &mut Block) {
-        Self::enc_inner(&self.kb, Self::calc_hash(self.ku, t));
+        Self::enc_inner(&self.kb, Self::calc_hash(self.ku, t), m);
     }
 
     #[inline(always)]
@@ -361,28 +359,21 @@ impl EtState {
 
     #[inline(always)]
     fn dec(&self, t: EtTweak<'_>, m: &mut Block) {
-        Self::dec_inner(&self.kb, Self::calc_hash(self.ku.clone(), t));
+        Self::dec_inner(&self.kb, Self::calc_hash(self.ku.clone(), t), m);
     }
 
     #[inline(always)]
     fn dec_final(self, t: EtTweak<'_>, m: &mut Block) {
-        Self::dec_inner(&self.kb, Self::calc_hash(self.ku, t));
+        Self::dec_inner(&self.kb, Self::calc_hash(self.ku, t), m);
     }
 
     #[inline(always)]
     fn new(data: &EtData) -> Self {
         Self {
-            kb: Polyval::new(data.kb.into()),
-            ku: Aes128::new(data.ku.into()),
+            kb: Aes128::new((&data.kb).into()),
+            ku: Polyval::new((&data.ku).into()),
         }
     }
-}
-
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
-#[repr(C)]
-struct EtData {
-    kb: PolyvalKey,
-    ku: CipherKey128,
 }
 
 type PrfTweak = Block;
@@ -402,49 +393,40 @@ impl PrfState {
     }
 
     #[inline(always)]
-    fn make_cipher_borrow(k: &Aes128, iv: [u8; 16], n: u8) -> impl '_ + StreamCipher {
+    fn make_cipher_borrow(k: &Aes128, iv: Block, n: u8) -> impl '_ + StreamCipher {
         use cipher::{InnerIvInit as _, StreamCipherSeek as _};
 
-        let mut ret =
-            cipher::StreamCipherCoreWrapper::from_core(ctr::CtrCore::inner_iv_init(&k, &iv.into()));
-        ret.seek(u16::from(n) * 31);
+        let mut ret: ctr::Ctr128BE<_> = cipher::StreamCipherCoreWrapper::from_core(
+            ctr::CtrCore::inner_iv_init(k, (&iv).into()),
+        );
+        ret.seek(usize::from(n) * 31);
         ret
     }
 
     #[inline(always)]
-    fn make_cipher(k: Aes128, iv: [u8; 16], n: u8) -> impl StreamCipher {
+    fn make_cipher(k: Aes128, iv: Block, n: u8) -> impl StreamCipher {
         use cipher::{InnerIvInit as _, StreamCipherSeek as _};
 
-        let mut ret =
-            cipher::StreamCipherCoreWrapper::from_core(ctr::CtrCore::inner_iv_init(k, &iv.into()));
-        ret.seek(u16::from(n) * 31);
+        let mut ret: ctr::Ctr128BE<_> = cipher::StreamCipherCoreWrapper::from_core(
+            ctr::CtrCore::inner_iv_init(k, (&iv).into()),
+        );
+        ret.seek(usize::from(n) * 31);
         ret
     }
 
     #[inline(always)]
     fn cipher_borrow<'a>(&'a self, t: &PrfTweak, n: u8) -> impl 'a + StreamCipher {
-        Self::make_cipher_borrow(&self.k, Self::make_iv(self.b.clone(), t), n)
+        let iv = Self::make_iv(self.b.clone(), t);
+        Self::make_cipher_borrow(&self.k, iv, n)
     }
 
     #[inline(always)]
-    fn cipher(self, t: &PrfTweak, n: u8) -> impl StreamCipher {
-        Self::make_cipher(self.k, Self::make_iv(self.b, t), n)
-    }
-
-    #[inline(always)]
-    fn new(data: &EtData) -> Self {
+    fn new(data: &PrfData) -> Self {
         Self {
-            k: Aes128::new(data.k.into()),
-            u: Polyval::new(data.u.into()),
+            k: Aes128::new((&data.k).into()),
+            b: Polyval::new((&data.b).into()),
         }
     }
-}
-
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
-#[repr(C)]
-struct PrfData {
-    k: CipherKey128,
-    u: PolyvalKey,
 }
 
 struct UivState {
@@ -463,10 +445,10 @@ impl UivState {
     #[inline(always)]
     fn enc_update(self, data: &mut UivData, tweak: &Block, ad: u8, cell: &mut FixedCell) -> bool {
         let Self { j, s } = self;
-        let (tag, data) = V1.split_tag_payload_mut(cell);
-        j.enc_final((tweak, ad, data), tag);
-        let iv = PrfState::make_iv(s.b, tag, 0);
-        PrfState::make_cipher_borrow(&s.k).unchecked_apply_keystream(data);
+        let (tag, payload) = V1.split_tag_payload_mut(cell);
+        j.enc_final((tweak, ad, payload), tag);
+        let iv = PrfState::make_iv(s.b, tag);
+        PrfState::make_cipher_borrow(&s.k, iv, 0).unchecked_apply_keystream(payload);
         let is_eq = bool::from(tag.ct_eq(&data.n));
         if is_eq {
             Self::update_inner(s.k, iv, data);
@@ -484,11 +466,11 @@ impl UivState {
     #[inline(always)]
     fn dec_update(self, data: &mut UivData, tweak: &Block, ad: u8, cell: &mut FixedCell) -> bool {
         let Self { j, s } = self;
-        let (tag, data) = V1.split_tag_payload_mut(cell);
-        let iv = PrfState::make_iv(s.b, tag, 0);
-        PrfState::make_cipher_borrow(&s.k).unchecked_apply_keystream(data);
+        let (tag, payload) = V1.split_tag_payload_mut(cell);
+        let iv = PrfState::make_iv(s.b, tag);
+        PrfState::make_cipher_borrow(&s.k, iv, 0).unchecked_apply_keystream(payload);
         let is_eq = bool::from(tag.ct_eq(&data.n));
-        j.dec_final((tweak, ad, data), tag);
+        j.dec_final((tweak, ad, payload), tag);
         if is_eq {
             Self::update_inner(s.k, iv, data);
         }
@@ -504,19 +486,41 @@ impl UivState {
     #[inline(always)]
     fn new(data: &UivData) -> Self {
         Self {
-            j: EtData::new(&data.j),
-            s: PrfData::new(&data.s),
+            j: EtState::new(&data.j),
+            s: PrfState::new(&data.s),
         }
     }
 }
 
-#[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
-#[repr(C)]
-struct UivData {
-    j: EtData,
-    s: PrfData,
-    n: Block,
+mod private {
+    use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
+
+    use super::{Block, CipherKey128, PolyvalKey};
+
+    #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
+    #[repr(C)]
+    pub struct EtData {
+        pub(super) kb: CipherKey128,
+        pub(super) ku: PolyvalKey,
+    }
+
+    #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
+    #[repr(C)]
+    pub struct PrfData {
+        pub(super) k: CipherKey128,
+        pub(super) b: PolyvalKey,
+    }
+
+    #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned)]
+    #[repr(C)]
+    pub struct UivData {
+        pub(super) j: EtData,
+        pub(super) s: PrfData,
+        pub(super) n: Block,
+    }
 }
+
+use private::{EtData, PrfData, UivData};
 
 #[inline]
 fn xor_bytes<const N: usize>(a: &mut [u8; N], b: &[u8; N]) {

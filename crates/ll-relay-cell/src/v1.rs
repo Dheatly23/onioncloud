@@ -13,9 +13,9 @@ use zerocopy::{
 use crate::traits::RelayVersion;
 
 /// V1 payload size.
-const PAYLOAD_SIZE: usize = FIXED_CELL_SIZE - 16;
+pub const PAYLOAD_SIZE: usize = FIXED_CELL_SIZE - 16;
 /// V1 maximum data size.
-const DATA_SIZE: usize = PAYLOAD_SIZE - 1 - 2 - 2;
+pub const DATA_SIZE: usize = PAYLOAD_SIZE - 1 - 2 - 2;
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
 #[repr(C)]
