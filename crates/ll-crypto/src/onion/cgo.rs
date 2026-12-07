@@ -9,8 +9,7 @@ use std::slice::from_ref;
 
 use aes::Aes128;
 use cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-use onioncloud_ll_cell::fixed::{FIXED_CELL_SIZE, FixedCell};
-use onioncloud_ll_relay_cell::RelayVersion;
+use onioncloud_ll_cell::fixed::FixedCell;
 use onioncloud_ll_relay_cell::v1::{PAYLOAD_SIZE, V1};
 use polyval::Polyval;
 use universal_hash::UniversalHash;
@@ -20,7 +19,7 @@ use super::{
     OnionFirstLayerForward, OnionLastLayerBackward, OnionLayerBackward, OnionLayerForward,
 };
 use crate::error::CryptoError;
-use crate::{CipherKey128, ConstantTimeEq, Digest, KeyIvInit, StreamCipher};
+use crate::{CipherKey128, ConstantTimeEq, StreamCipher};
 
 /// Tag type.
 pub type Tag = [u8; 16];
@@ -48,6 +47,7 @@ pub struct CgoOnionLayerForward {
 impl CgoOnionLayerForward {
     /// Creates new [`CgoOnionLayerForward`].
     #[inline]
+    #[must_use]
     pub fn new(keys: CgoKeys) -> Self {
         CgoOnionFirstLayerForward::new(keys).strip_first()
     }
@@ -88,6 +88,7 @@ pub struct CgoOnionFirstLayerForward {
 impl CgoOnionFirstLayerForward {
     /// Creates new [`CgoOnionFirstLayerForward`].
     #[inline]
+    #[must_use]
     pub fn new(keys: CgoKeys) -> Self {
         Self {
             forward: CgoCoreEnd::new(keys.forward),
@@ -151,6 +152,7 @@ pub struct CgoOnionLayerBackward {
 impl CgoOnionLayerBackward {
     /// Creates new [`CgoOnionLayerBackward`].
     #[inline]
+    #[must_use]
     pub fn new(keys: CgoKeys) -> Self {
         CgoOnionLastLayerBackward::new(keys).strip_last()
     }
@@ -191,6 +193,7 @@ pub struct CgoOnionLastLayerBackward {
 impl CgoOnionLastLayerBackward {
     /// Creates new [`CgoOnionLastLayerBackward`].
     #[inline]
+    #[must_use]
     pub fn new(keys: CgoKeys) -> Self {
         Self {
             forward: CgoCoreEnd::new(keys.forward),
@@ -305,7 +308,6 @@ impl CgoCoreEnd {
     }
 }
 
-const KLEN_UIV: usize = 64;
 const BLK_LEN: usize = 16;
 
 type Block = [u8; BLK_LEN];
@@ -320,7 +322,7 @@ struct EtState {
 }
 
 impl EtState {
-    #[inline(always)]
+    #[inline]
     fn calc_hash(mut ku: Polyval, t: EtTweak<'_>) -> Block {
         ku.update(from_ref(t.0.into()));
 
@@ -333,41 +335,41 @@ impl EtState {
         ku.finalize().into()
     }
 
-    #[inline(always)]
+    #[inline]
     fn enc_inner(kb: &Aes128, hash: Block, m: &mut Block) {
         xor_bytes(m, &hash);
         kb.encrypt_block(m.into());
         xor_bytes(m, &hash);
     }
 
-    #[inline(always)]
+    #[inline]
     fn enc(&self, t: EtTweak<'_>, m: &mut Block) {
         Self::enc_inner(&self.kb, Self::calc_hash(self.ku.clone(), t), m);
     }
 
-    #[inline(always)]
+    #[inline]
     fn enc_final(self, t: EtTweak<'_>, m: &mut Block) {
         Self::enc_inner(&self.kb, Self::calc_hash(self.ku, t), m);
     }
 
-    #[inline(always)]
+    #[inline]
     fn dec_inner(kb: &Aes128, hash: Block, m: &mut Block) {
         xor_bytes(m, &hash);
         kb.decrypt_block(m.into());
         xor_bytes(m, &hash);
     }
 
-    #[inline(always)]
+    #[inline]
     fn dec(&self, t: EtTweak<'_>, m: &mut Block) {
         Self::dec_inner(&self.kb, Self::calc_hash(self.ku.clone(), t), m);
     }
 
-    #[inline(always)]
+    #[inline]
     fn dec_final(self, t: EtTweak<'_>, m: &mut Block) {
         Self::dec_inner(&self.kb, Self::calc_hash(self.ku, t), m);
     }
 
-    #[inline(always)]
+    #[inline]
     fn new(data: &EtData) -> Self {
         Self {
             kb: Aes128::new((&data.kb).into()),
@@ -384,7 +386,7 @@ struct PrfState {
 }
 
 impl PrfState {
-    #[inline(always)]
+    #[inline]
     fn make_iv(mut b: Polyval, t: &PrfTweak) -> [u8; 16] {
         b.update(&[(*t).into()]);
         let mut iv: [u8; 16] = b.finalize().into();
@@ -392,7 +394,7 @@ impl PrfState {
         iv
     }
 
-    #[inline(always)]
+    #[inline]
     fn make_cipher_borrow(k: &Aes128, iv: Block, n: u8) -> impl '_ + StreamCipher {
         use cipher::{InnerIvInit as _, StreamCipherSeek as _};
 
@@ -403,7 +405,7 @@ impl PrfState {
         ret
     }
 
-    #[inline(always)]
+    #[inline]
     fn make_cipher(k: Aes128, iv: Block, n: u8) -> impl StreamCipher {
         use cipher::{InnerIvInit as _, StreamCipherSeek as _};
 
@@ -414,13 +416,13 @@ impl PrfState {
         ret
     }
 
-    #[inline(always)]
+    #[inline]
     fn cipher_borrow<'a>(&'a self, t: &PrfTweak, n: u8) -> impl 'a + StreamCipher {
         let iv = Self::make_iv(self.b.clone(), t);
         Self::make_cipher_borrow(&self.k, iv, n)
     }
 
-    #[inline(always)]
+    #[inline]
     fn new(data: &PrfData) -> Self {
         Self {
             k: Aes128::new((&data.k).into()),
@@ -435,14 +437,14 @@ struct UivState {
 }
 
 impl UivState {
-    #[inline(always)]
+    #[inline]
     fn enc(&self, tweak: &Block, ad: u8, cell: &mut FixedCell) {
         let (tag, data) = V1.split_tag_payload_mut(cell);
         self.j.enc((tweak, ad, data), tag);
         self.s.cipher_borrow(tag, 0).unchecked_apply_keystream(data);
     }
 
-    #[inline(always)]
+    #[inline]
     fn enc_update(self, data: &mut UivData, tweak: &Block, ad: u8, cell: &mut FixedCell) -> bool {
         let Self { j, s } = self;
         let (tag, payload) = V1.split_tag_payload_mut(cell);
@@ -456,14 +458,14 @@ impl UivState {
         is_eq
     }
 
-    #[inline(always)]
+    #[inline]
     fn dec(&self, tweak: &Block, ad: u8, cell: &mut FixedCell) {
         let (tag, data) = V1.split_tag_payload_mut(cell);
         self.s.cipher_borrow(tag, 0).unchecked_apply_keystream(data);
         self.j.dec((tweak, ad, data), tag);
     }
 
-    #[inline(always)]
+    #[inline]
     fn dec_update(self, data: &mut UivData, tweak: &Block, ad: u8, cell: &mut FixedCell) -> bool {
         let Self { j, s } = self;
         let (tag, payload) = V1.split_tag_payload_mut(cell);
@@ -477,13 +479,13 @@ impl UivState {
         is_eq
     }
 
-    #[inline(always)]
+    #[inline]
     fn update_inner(k: Aes128, iv: Block, out: &mut UivData) {
         let mut c = PrfState::make_cipher(k, iv, 1);
         c.unchecked_write_keystream(out.as_mut_bytes());
     }
 
-    #[inline(always)]
+    #[inline]
     fn new(data: &UivData) -> Self {
         Self {
             j: EtState::new(&data.j),
