@@ -509,70 +509,161 @@ mod tests {
         fn test() {
             info!("creating onion layer");
             // SAFETY: We're in unit test.
-            let mut layer = V1OnionFirstLayerForward::new(unsafe { test_onion_keys() });
+            let mut layer = V1OnionFirstLayerForward::new(&unsafe { test_onion_keys(0) });
             assert_ne!(
                 layer.get_forward_digest().unwrap(),
                 layer.get_backward_digest().unwrap()
             );
 
             // SAFETY: We're in unit test.
-            let mut end_layer = V1OnionLastLayerBackward::new(unsafe { test_onion_keys() });
+            let mut end_layer = V1OnionLastLayerBackward::new(&unsafe { test_onion_keys(0) });
             assert_ne!(
                 end_layer.get_forward_digest().unwrap(),
                 end_layer.get_backward_digest().unwrap()
             );
 
-            {
-                info!("creating cell");
-                let mut cell = FixedCell::default();
-                V0.data_padding_mut(&mut cell).fill(0xa5);
-                V0.set_len(&mut cell, DATA_SIZE as _);
-                V0.set_command(&mut cell, 0x5d);
-                V0.set_stream_id(&mut cell, 0x5d);
-                info!(cell = &cell.data()[..], "created cell");
+            for _ in 0..10 {
+                for _ in 0..10 {
+                    info!("creating cell");
+                    let mut cell = FixedCell::default();
+                    V0.data_padding_mut(&mut cell).fill(0xa5);
+                    V0.set_len(&mut cell, DATA_SIZE as _);
+                    V0.set_command(&mut cell, 0x5d);
+                    V0.set_stream_id(&mut cell, 0x5d);
+                    info!(cell = &cell.data()[..], "created cell");
 
-                info!("sending cell forward");
-                let orig = cell.clone();
-                layer.encrypt_forward(&mut cell).unwrap();
+                    info!("sending cell forward");
+                    let orig = cell.clone();
+                    layer.encrypt_forward(&mut cell).unwrap();
 
-                info!("receiving cell forward");
-                end_layer.decrypt_forward(&mut cell).unwrap();
-                assert_eq!(cell, orig);
-                assert_eq!(
+                    info!("receiving cell forward");
+                    end_layer.decrypt_forward(&mut cell).unwrap();
+                    assert_eq!(cell, orig);
+                    assert_eq!(
+                        layer.get_forward_digest().unwrap(),
+                        end_layer.get_forward_digest().unwrap()
+                    );
+                }
+
+                for _ in 0..10 {
+                    info!("creating cell");
+                    let mut cell = FixedCell::default();
+                    V0.data_padding_mut(&mut cell).fill(0x5a);
+                    V0.set_len(&mut cell, DATA_SIZE as _);
+                    V0.set_command(&mut cell, 0x5d);
+                    V0.set_stream_id(&mut cell, 0x5d);
+
+                    info!("sending cell backward");
+                    let orig = cell.clone();
+                    end_layer.encrypt_backward(&mut cell).unwrap();
+
+                    info!("receiving cell backward");
+                    layer.decrypt_backward(&mut cell).unwrap();
+                    assert_eq!(cell, orig);
+                    assert_eq!(
+                        layer.get_backward_digest().unwrap(),
+                        end_layer.get_backward_digest().unwrap()
+                    );
+                }
+
+                assert_ne!(
                     layer.get_forward_digest().unwrap(),
-                    end_layer.get_forward_digest().unwrap()
+                    layer.get_backward_digest().unwrap()
                 );
-            }
-
-            {
-                info!("creating cell");
-                let mut cell = FixedCell::default();
-                V0.data_padding_mut(&mut cell).fill(0x5a);
-                V0.set_len(&mut cell, DATA_SIZE as _);
-                V0.set_command(&mut cell, 0x5d);
-                V0.set_stream_id(&mut cell, 0x5d);
-
-                info!("sending cell backward");
-                let orig = cell.clone();
-                end_layer.encrypt_backward(&mut cell).unwrap();
-
-                info!("receiving cell backward");
-                layer.decrypt_backward(&mut cell).unwrap();
-                assert_eq!(cell, orig);
-                assert_eq!(
-                    layer.get_backward_digest().unwrap(),
+                assert_ne!(
+                    end_layer.get_forward_digest().unwrap(),
                     end_layer.get_backward_digest().unwrap()
                 );
             }
+        }
 
+        test();
+    }
+
+    #[test]
+    fn test_onion_v1_many() {
+        #[instrument]
+        fn test() {
+            info!("creating onion layer");
+            // SAFETY: We're in unit test.
+            let mut layer = V1OnionFirstLayerForward::new(&unsafe { test_onion_keys(0) });
             assert_ne!(
                 layer.get_forward_digest().unwrap(),
                 layer.get_backward_digest().unwrap()
             );
+
+            // SAFETY: We're in unit test.
+            let mut layer1 =
+                V1OnionFirstLayerForward::new(&unsafe { test_onion_keys(1) }).strip_first();
+
+            // SAFETY: We're in unit test.
+            let mut end_layer1 =
+                V1OnionLastLayerBackward::new(&unsafe { test_onion_keys(1) }).strip_last();
+
+            // SAFETY: We're in unit test.
+            let mut end_layer = V1OnionLastLayerBackward::new(&unsafe { test_onion_keys(0) });
             assert_ne!(
                 end_layer.get_forward_digest().unwrap(),
                 end_layer.get_backward_digest().unwrap()
             );
+
+            for _ in 0..10 {
+                for _ in 0..10 {
+                    info!("creating cell");
+                    let mut cell = FixedCell::default();
+                    V0.data_padding_mut(&mut cell).fill(0xa5);
+                    V0.set_len(&mut cell, DATA_SIZE as _);
+                    V0.set_command(&mut cell, 0x5d);
+                    V0.set_stream_id(&mut cell, 0x5d);
+                    info!(cell = &cell.data()[..], "created cell");
+
+                    info!("sending cell forward");
+                    let orig = cell.clone();
+                    layer.encrypt_forward(&mut cell).unwrap();
+                    layer1.encrypt_forward(&mut cell).unwrap();
+
+                    info!("receiving cell forward");
+                    end_layer1.decrypt_forward(&mut cell).unwrap();
+                    end_layer.decrypt_forward(&mut cell).unwrap();
+                    assert_eq!(cell, orig);
+                    assert_eq!(
+                        layer.get_forward_digest().unwrap(),
+                        end_layer.get_forward_digest().unwrap()
+                    );
+                }
+
+                for _ in 0..10 {
+                    info!("creating cell");
+                    let mut cell = FixedCell::default();
+                    V0.data_padding_mut(&mut cell).fill(0x5a);
+                    V0.set_len(&mut cell, DATA_SIZE as _);
+                    V0.set_command(&mut cell, 0x5d);
+                    V0.set_stream_id(&mut cell, 0x5d);
+
+                    info!("sending cell backward");
+                    let orig = cell.clone();
+                    end_layer.encrypt_backward(&mut cell).unwrap();
+                    end_layer1.encrypt_backward(&mut cell).unwrap();
+
+                    info!("receiving cell backward");
+                    layer1.decrypt_backward(&mut cell).unwrap();
+                    layer.decrypt_backward(&mut cell).unwrap();
+                    assert_eq!(cell, orig);
+                    assert_eq!(
+                        layer.get_backward_digest().unwrap(),
+                        end_layer.get_backward_digest().unwrap()
+                    );
+                }
+
+                assert_ne!(
+                    layer.get_forward_digest().unwrap(),
+                    layer.get_backward_digest().unwrap()
+                );
+                assert_ne!(
+                    end_layer.get_forward_digest().unwrap(),
+                    end_layer.get_backward_digest().unwrap()
+                );
+            }
         }
 
         test();
