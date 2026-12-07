@@ -8,12 +8,14 @@ publish.workspace = true
 
 [dependencies]
 aes.workspace = true
+arrayvec.workspace = true
 base64ct.workspace = true
 cipher.workspace = true
 ctr.workspace = true
 curve25519-dalek.workspace = true
 digest.workspace = true
 ed25519-dalek.workspace = true
+hkdf.workspace = true
 onioncloud-ll-cell.workspace = true
 onioncloud-ll-relay-cell.workspace = true
 rand_core.workspace = true

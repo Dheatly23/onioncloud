@@ -2,6 +2,7 @@
 
 pub mod certs;
 pub mod error;
+pub mod kdf;
 pub mod ntor;
 pub mod onion;
 #[cfg(any(test, feature = "test-keys"))]
@@ -61,6 +62,12 @@ pub type CipherKey128 = [u8; 16];
 
 /// 256-bit symmetric cipher key.
 pub type CipherKey256 = [u8; 32];
+
+/// HKDF extract.
+pub type HkdfExtract = hkdf::HkdfExtract<Sha256>;
+
+/// Hkdf.
+pub type Hkdf = hkdf::Hkdf<Sha256>;
 
 /// Try to convert montgomery point to edwards point.
 ///
