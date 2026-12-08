@@ -13,7 +13,8 @@ use zerocopy::byteorder::big_endian::{U16, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, SplitAt, Unaligned};
 
 use crate::error::{CertFormatError, CertValidateError};
-use crate::{EdPublicKey, EdSignature, EdVerifyingKey, Verifier};
+use crate::prelude::*;
+use crate::{EdPublicKey, EdSignature, EdVerifyingKey};
 
 #[derive(FromBytes, IntoBytes, KnownLayout, Immutable, Unaligned, SplitAt)]
 #[repr(C)]
@@ -411,7 +412,6 @@ mod tests {
     use test_log::test;
     use tracing::{info, instrument};
 
-    use crate::Signer;
     use crate::certs::ed::ext::{SignedWithEd25519Key, TryFromExt};
     use crate::test_keys::test_ed25519_keypair;
 

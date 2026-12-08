@@ -14,9 +14,10 @@ use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes, KnownLayout, Unaligne
 
 use crate::error::HandshakeError;
 use crate::kdf::{Kdf, XofWrapper};
+use crate::prelude::*;
 use crate::{
-    Cipher256, CipherKey256, ConstantTimeEq, CurvePublicKey, CurveSecretKey, CurveSharedSecret,
-    Digest, EdPublicKey, ExtendableOutput, KeyIvInit, Sha3, Sha3Output, Shake256, StreamCipher,
+    Cipher256, CipherKey256, CurvePublicKey, CurveSecretKey, CurveSharedSecret, EdPublicKey, Sha3,
+    Sha3Output, Shake256,
 };
 
 const NTOR3_EXTRA_LEN: usize = size_of::<Ntor3ReqHeader>() + size_of::<Sha3Output>();
@@ -462,7 +463,6 @@ struct Ntor3Phase1 {
 #[inline]
 fn ntor3_phase1(inner: &Ntor3Inner) -> Ntor3Phase1 {
     use digest::Update;
-
     let mut kdf = ntor3_kdf(b":kdf_phase1");
     kdf.update(inner.xb.as_bytes());
     kdf.update(&inner.relay_id);
@@ -511,17 +511,13 @@ fn ntor3_keystream(
     hasher.update([0; 8]);
     let seed = Sha3Output::from(hasher.finalize());
 
-    {
-        use digest::{Update, XofReader};
+    let mut kdf = ntor3_kdf(b":kdf_phase1");
+    digest::Update::update(&mut kdf, &seed);
 
-        let mut kdf = ntor3_kdf(b":kdf_phase1");
-        kdf.update(&seed);
-
-        let mut kdf = kdf.finalize_xof();
-        let mut out = Ntor3DerivedKeys::new_zeroed();
-        kdf.read(out.as_mut_bytes());
-        (out, kdf)
-    }
+    let mut kdf = kdf.finalize_xof();
+    let mut out = Ntor3DerivedKeys::new_zeroed();
+    kdf.read(out.as_mut_bytes());
+    (out, kdf)
 }
 
 /// Derive verification hash.

@@ -5,6 +5,7 @@ pub mod error;
 pub mod kdf;
 pub mod ntor;
 pub mod onion;
+pub mod prelude;
 #[cfg(any(test, feature = "test-keys"))]
 pub mod test_keys;
 
@@ -12,9 +13,9 @@ use curve25519_dalek::edwards::EdwardsPoint;
 use curve25519_dalek::montgomery::MontgomeryPoint;
 
 #[doc(no_inline)]
-pub use cipher::{KeyIvInit, StreamCipher};
+pub use cipher;
 #[doc(no_inline)]
-pub use digest::{Digest, ExtendableOutput};
+pub use digest;
 #[doc(no_inline)]
 pub use ed25519_dalek::{SigningKey as EdSigningKey, VerifyingKey as EdVerifyingKey};
 #[doc(no_inline)]
@@ -28,9 +29,7 @@ pub use sha3::Sha3_256 as Sha3;
 #[doc(no_inline)]
 pub use shake::Shake256;
 #[doc(no_inline)]
-pub use signature::{Signer, Verifier};
-#[doc(no_inline)]
-pub use subtle::ConstantTimeEq;
+pub use signature;
 #[doc(no_inline)]
 pub use x25519_dalek::{
     PublicKey as CurvePublicKey, SharedSecret as CurveSharedSecret, StaticSecret as CurveSecretKey,

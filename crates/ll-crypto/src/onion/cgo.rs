@@ -8,18 +8,17 @@ use std::mem::replace;
 use std::slice::from_ref;
 
 use aes::Aes128;
-use cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use onioncloud_ll_cell::fixed::FixedCell;
 use onioncloud_ll_relay_cell::v1::{PAYLOAD_SIZE, V1};
 use polyval::Polyval;
-use universal_hash::UniversalHash;
 use zerocopy::{FromBytes, FromZeros, Immutable, IntoBytes, KnownLayout, Unaligned};
 
 use super::{
     OnionFirstLayerForward, OnionLastLayerBackward, OnionLayerBackward, OnionLayerForward,
 };
+use crate::CipherKey128;
 use crate::error::CryptoError;
-use crate::{CipherKey128, ConstantTimeEq, StreamCipher};
+use crate::prelude::*;
 
 /// Tag type.
 pub type Tag = [u8; 16];
