@@ -1,6 +1,8 @@
 //! Ntor handshake.
 #![allow(clippy::default_trait_access)]
 
+pub mod ext;
+
 use std::num::NonZeroU32;
 
 use arrayvec::ArrayVec;
