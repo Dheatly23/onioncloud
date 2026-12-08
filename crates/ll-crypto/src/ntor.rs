@@ -127,11 +127,14 @@ impl Ntor3ClientRequest {
     pub fn handshake_created2(
         self,
         cell: &mut Created2,
-    ) -> Result<(&mut [u8], impl Kdf + Clone), HandshakeError> {
+    ) -> Result<(&mut [u8], impl use<> + Kdf + Clone), HandshakeError> {
         self.handshake(cell.payload_mut())
     }
 
-    fn handshake(self, data: &mut [u8]) -> Result<(&mut [u8], impl Kdf + Clone), HandshakeError> {
+    fn handshake(
+        self,
+        data: &mut [u8],
+    ) -> Result<(&mut [u8], impl use<> + Kdf + Clone), HandshakeError> {
         let (head, data) = Ntor3ResHeader::mut_from_prefix(data).map_err(|_| HandshakeError)?;
 
         let pk_y = CurvePublicKey::from(head.y);
@@ -327,7 +330,7 @@ impl<'a> Ntor3ServerRequest<'a> {
     /// Returns error if handshake failed.
     pub fn handshake(
         self,
-    ) -> Result<(&'a mut [u8], Ntor3ServerResponse, impl Kdf + Clone), HandshakeError> {
+    ) -> Result<(&'a mut [u8], Ntor3ServerResponse, impl use<> + Kdf + Clone), HandshakeError> {
         let pk_b = CurvePublicKey::from(self.head.b);
         let pk_x = CurvePublicKey::from(self.head.x);
 
@@ -563,4 +566,69 @@ fn ntor3_auth(
     hasher.update(PROTOID3);
     hasher.update(b"Server");
     hasher.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use onioncloud_ll_cell::cache::StandardCellCache;
+    use test_log::test;
+    use tracing::{info, instrument};
+
+    #[test]
+    fn test_ntor_v3() {
+        #[instrument]
+        fn test() {
+            let cache = StandardCellCache::default();
+
+            info!("creating server init");
+            let relay_id = [1; 32];
+            let server_init = Ntor3ServerInit::with_onion_keys(
+                relay_id,
+                [CurveSecretKey::random_from_rng(&mut UnwrapErr(SysRng))],
+            );
+
+            info!("creating client init");
+            let client_init = Ntor3ClientInit::new(
+                &relay_id,
+                server_init.onion_keys().next().unwrap().1.as_bytes(),
+            );
+
+            info!("sending CREATE2 request");
+            let client_msg = b"message from client to server";
+            let (client_req, mut cell) = client_init
+                .with_create2(cache.clone(), NonZeroU32::new(1).unwrap(), client_msg)
+                .unwrap();
+
+            info!("receiving CREATE2 request");
+            let (msg, server_res, server_kdf) = server_init
+                .with_create2(&mut cell)
+                .unwrap()
+                .expect("handshake should be ntor3")
+                .handshake()
+                .unwrap();
+            assert_eq!(msg, client_msg);
+            drop(cell);
+
+            info!("sending CREATED2 response");
+            let server_msg = b"message from server to client";
+            let mut cell = server_res
+                .with_created2(cache.clone(), NonZeroU32::new(1).unwrap(), server_msg)
+                .unwrap();
+
+            info!("receiving CREATED2 response");
+            let (msg, client_kdf) = client_req.handshake_created2(&mut cell).unwrap();
+            assert_eq!(msg, server_msg);
+
+            info!("checking generated KDFs");
+            let mut client_buf = [0; 256];
+            let mut server_buf = [0; 256];
+            client_kdf.derive_bytes(&mut client_buf).unwrap();
+            server_kdf.derive_bytes(&mut server_buf).unwrap();
+            assert_eq!(client_buf, server_buf);
+        }
+
+        test();
+    }
 }
