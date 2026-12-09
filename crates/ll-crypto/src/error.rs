@@ -94,3 +94,15 @@ impl From<StreamCipherError> for CryptoError {
         Self
     }
 }
+
+/// Extension not fit error.
+#[derive(Error, Debug, Default)]
+#[error("extension data does not fit")]
+#[non_exhaustive]
+pub struct ExtNotFitError;
+
+/// Additional data format error.
+#[derive(Error, Debug, Default)]
+#[error("additional data format error")]
+#[non_exhaustive]
+pub struct DataFormatError;
