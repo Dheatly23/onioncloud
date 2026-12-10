@@ -2,6 +2,7 @@
 
 pub mod begin;
 pub mod begin_dir;
+pub mod connected;
 pub mod data;
 pub mod drop;
 pub mod end;
@@ -14,6 +15,8 @@ use onioncloud_ll_cell::cache::{Cachable, CellCache};
 pub use begin::Begin;
 #[doc(no_inline)]
 pub use begin_dir::BeginDir;
+#[doc(no_inline)]
+pub use connected::Connected;
 #[doc(no_inline)]
 pub use data::Data;
 #[doc(no_inline)]
@@ -39,6 +42,7 @@ macro_rules! impl_cachable {
 impl_cachable![
     BeginDir,
     Begin,
+    Connected,
     Data,
     Drop,
     End,
