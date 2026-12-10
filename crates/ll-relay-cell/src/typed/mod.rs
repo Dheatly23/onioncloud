@@ -1,7 +1,7 @@
 //! Typed relay cells.
 
+pub mod begin;
 pub mod begin_dir;
-pub mod connected;
 pub mod data;
 pub mod drop;
 pub mod end;
@@ -11,9 +11,9 @@ pub mod sendme;
 use onioncloud_ll_cell::cache::{Cachable, CellCache};
 
 #[doc(no_inline)]
-pub use begin_dir::BeginDir;
+pub use begin::Begin;
 #[doc(no_inline)]
-pub use connected::Connected;
+pub use begin_dir::BeginDir;
 #[doc(no_inline)]
 pub use data::Data;
 #[doc(no_inline)]
@@ -38,7 +38,7 @@ macro_rules! impl_cachable {
 
 impl_cachable![
     BeginDir,
-    Connected,
+    Begin,
     Data,
     Drop,
     End,

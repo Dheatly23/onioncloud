@@ -1,4 +1,4 @@
-//! `CONNECTED` relay cell.
+//! `BEGIN` relay cell.
 #![allow(clippy::cast_possible_truncation)]
 
 use std::net::IpAddr;
@@ -18,15 +18,15 @@ use crate::traits::{DynRelayVersion, TryFromRelay};
 use crate::v0::V0;
 use crate::v1::V1;
 
-/// `CONNECTED` relay cell.
-pub struct Connected<V = V0> {
+/// `BEGIN` relay cell.
+pub struct Begin<V = V0> {
     stream_id: NonZeroU16,
     len: u16,
     cell: FixedCell,
     version: V,
 }
 
-impl<V: DynRelayVersion> TryFromRelay<V> for Connected<V> {
+impl<V: DynRelayVersion> TryFromRelay<V> for Begin<V> {
     type Error = CellCastError;
 
     fn try_from_relay_versioned(
@@ -55,49 +55,44 @@ impl<V: DynRelayVersion> TryFromRelay<V> for Connected<V> {
     }
 }
 
-impl<V> From<Connected<V>> for FixedCell {
+impl<V> From<Begin<V>> for FixedCell {
     #[inline]
-    fn from(v: Connected<V>) -> FixedCell {
+    fn from(v: Begin<V>) -> FixedCell {
         v.into_inner()
     }
 }
 
-impl Connected<V0> {
-    /// Create new [`Connected`] with relay version 0.
+impl Begin<V0> {
+    /// Create new [`Begin`] with relay version 0.
     #[inline]
     #[must_use]
-    pub fn new_v0(cell: FixedCell, stream_id: NonZeroU16, data: ConnectedData<'_>) -> Self {
+    pub fn new_v0(cell: FixedCell, stream_id: NonZeroU16, data: BeginData<'_>) -> Self {
         Self::new(cell, V0, stream_id, data)
     }
 }
 
-impl Connected<V1> {
-    /// Create new [`Connected`] with relay version 1.
+impl Begin<V1> {
+    /// Create new [`Begin`] with relay version 1.
     #[inline]
     #[must_use]
-    pub fn new_v1(cell: FixedCell, stream_id: NonZeroU16, data: ConnectedData<'_>) -> Self {
+    pub fn new_v1(cell: FixedCell, stream_id: NonZeroU16, data: BeginData<'_>) -> Self {
         Self::new(cell, V1, stream_id, data)
     }
 }
 
-impl<V: DynRelayVersion> Connected<V> {
-    /// Create new [`Connected`].
+impl<V: DynRelayVersion> Begin<V> {
+    /// Create new [`Begin`].
     ///
     /// # Panics
     ///
     /// Panics if data does not fit cell.
     #[inline]
     #[must_use]
-    pub fn new(
-        cell: FixedCell,
-        version: V,
-        stream_id: NonZeroU16,
-        data: ConnectedData<'_>,
-    ) -> Self {
+    pub fn new(cell: FixedCell, version: V, stream_id: NonZeroU16, data: BeginData<'_>) -> Self {
         Self::new_checked(cell, version, stream_id, data).expect("data does not fit cell")
     }
 
-    /// Create new [`Connected`].
+    /// Create new [`Begin`].
     ///
     /// # Errors
     ///
@@ -106,7 +101,7 @@ impl<V: DynRelayVersion> Connected<V> {
         mut cell: FixedCell,
         version: V,
         stream_id: NonZeroU16,
-        data: ConnectedData<'_>,
+        data: BeginData<'_>,
     ) -> Result<Self, CellNotFitError> {
         let mut exp_len = data.addr.len().saturating_add(1);
         let Some((addr, [z, rest @ ..])) = version
@@ -171,7 +166,7 @@ impl<V: DynRelayVersion> Connected<V> {
     /// Panics if cell format is invalid.
     /// (Should not happen with typical relay version).
     #[inline]
-    pub fn data(&self) -> ConnectedData<'_> {
+    pub fn data(&self) -> BeginData<'_> {
         let (addr, r) = self.version.data(&self.cell).split_at(self.len as _);
         let flags = Flags(if r.len() <= 1 {
             0
@@ -180,7 +175,7 @@ impl<V: DynRelayVersion> Connected<V> {
             t.get()
         });
 
-        ConnectedData {
+        BeginData {
             // SAFETY: Address has been checked to be UTF-8
             addr: unsafe { from_utf8_unchecked(addr) },
             flags,
@@ -188,9 +183,9 @@ impl<V: DynRelayVersion> Connected<V> {
     }
 }
 
-impl<V> Connected<V> {
-    /// `CONNECTED` relay ID.
-    pub const ID: u8 = 4;
+impl<V> Begin<V> {
+    /// `BEGIN` relay ID.
+    pub const ID: u8 = 1;
 
     /// Gets reference to relay version.
     #[inline]
@@ -207,9 +202,9 @@ impl<V> Connected<V> {
     }
 }
 
-/// `CONNECTED` cell content.
+/// `BEGIN` cell content.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct ConnectedData<'a> {
+pub struct BeginData<'a> {
     /// Address and port in format of `ADDR:PORT`.
     ///
     /// NOTE: Address format is not validated when creating cell. Manually check using [`validate_addr`].
@@ -297,7 +292,7 @@ pub enum ValidAddr<'a> {
 ///
 /// ```
 /// # use std::assert_matches;
-/// # use onioncloud_ll_relay_cell::typed::connected::{validate_addr, ValidAddr};
+/// # use onioncloud_ll_relay_cell::typed::begin::{validate_addr, ValidAddr};
 ///
 /// // Valid address.
 /// let addr = validate_addr("example.com:9001").unwrap();
@@ -487,18 +482,18 @@ mod tests {
     use std::hint::black_box;
 
     #[test]
-    fn test_connected_v0() {
-        let cell = black_box(Connected::new_v0(
+    fn test_begin_v0() {
+        let cell = black_box(Begin::new_v0(
             Default::default(),
             NonZeroU16::new(10).unwrap(),
-            ConnectedData {
+            BeginData {
                 addr: "example.com:9973",
                 flags: Flags(0),
             },
         ));
         assert_eq!(
             cell.data(),
-            ConnectedData {
+            BeginData {
                 addr: "example.com:9973",
                 flags: Flags(0),
             }
@@ -506,18 +501,18 @@ mod tests {
     }
 
     #[test]
-    fn test_connected_v1() {
-        let cell = black_box(Connected::new_v1(
+    fn test_begin_v1() {
+        let cell = black_box(Begin::new_v1(
             Default::default(),
             NonZeroU16::new(10).unwrap(),
-            ConnectedData {
+            BeginData {
                 addr: "example.com:9973",
                 flags: Flags(0),
             },
         ));
         assert_eq!(
             cell.data(),
-            ConnectedData {
+            BeginData {
                 addr: "example.com:9973",
                 flags: Flags(0),
             }
@@ -526,11 +521,11 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "data does not fit cell")]
-    fn test_connected_too_long() {
-        let cell = Connected::new_v0(
+    fn test_begin_too_long() {
+        let cell = Begin::new_v0(
             Default::default(),
             NonZeroU16::new(10).unwrap(),
-            ConnectedData {
+            BeginData {
                 addr: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com:1",
                 flags: Flags(1),
             },
