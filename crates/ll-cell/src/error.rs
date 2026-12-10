@@ -26,7 +26,6 @@ impl Default for VariableCellTooLong {
 
 /// Cell data does not fit.
 #[derive(Error, Debug, Default)]
-#[error("cell data does not fit {}", MaybeLen(self.len))]
 #[non_exhaustive]
 pub struct CellNotFitError {
     /// Expected size.
@@ -34,13 +33,23 @@ pub struct CellNotFitError {
     pub(crate) len: Option<NonZeroUsize>,
 }
 
-struct MaybeLen(Option<NonZeroUsize>);
-
-impl Display for MaybeLen {
+impl Display for CellNotFitError {
     fn fmt(&self, f: &mut Formatter) -> FmtResult {
-        match &self.0 {
+        write!(f, "cell data does not fit ")?;
+        match &self.len {
             None => write!(f, "(unknown length)"),
             Some(i) => write!(f, "(expected length is {i})"),
+        }
+    }
+}
+
+impl CellNotFitError {
+    /// Creates [`CellNotFitError`] with expected length.
+    #[inline]
+    #[must_use]
+    pub fn with_expected_len(len: usize) -> Self {
+        Self {
+            len: NonZeroUsize::new(len),
         }
     }
 }

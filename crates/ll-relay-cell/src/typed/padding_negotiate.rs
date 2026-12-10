@@ -11,6 +11,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, transmut
 use crate::AutoReturnCell;
 use crate::error::{CellCastError, CellFormatError, NonZeroStreamID};
 use crate::traits::{DynRelayVersion, RelayVersion, TryFromRelay};
+use crate::utils::usize_to_u16;
 use crate::v0::V0;
 use crate::v1::V1;
 
@@ -90,7 +91,7 @@ impl<V: DynRelayVersion> PaddingNegotiate<V> {
             } => {
                 *<_>::mut_from_prefix(t).unwrap().0 =
                     PaddingNegotiateCellData::from_data(command, machine_ctr);
-                size_of::<PaddingNegotiateCellData>() as _
+                const { usize_to_u16(size_of::<PaddingNegotiateCellData>()) }
             }
         };
         version.set_len(&mut cell, l);
@@ -236,7 +237,7 @@ impl<V: DynRelayVersion> PaddingNegotiated<V> {
             } => {
                 *<_>::mut_from_prefix(t).unwrap().0 =
                     PaddingNegotiatedCellData::from_data(command, response, machine_ctr);
-                size_of::<PaddingNegotiatedCellData>() as _
+                const { usize_to_u16(size_of::<PaddingNegotiatedCellData>()) }
             }
         };
         version.set_len(&mut cell, l);

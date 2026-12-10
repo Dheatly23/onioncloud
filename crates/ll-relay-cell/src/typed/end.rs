@@ -1,5 +1,6 @@
 //! `END` relay cell.
 
+use std::mem::size_of;
 use std::net::IpAddr;
 use std::num::NonZeroU16;
 
@@ -10,6 +11,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, transmut
 use crate::AutoReturnCell;
 use crate::error::{CellCastError, CellFormatError, ZeroStreamID};
 use crate::traits::{DynRelayVersion, TryFromRelay};
+use crate::utils::usize_to_u16;
 use crate::v0::V0;
 use crate::v1::V1;
 
@@ -123,7 +125,10 @@ impl<V: DynRelayVersion> End<V> {
                 };
                 let s = s.as_bytes();
                 data[..s.len()].copy_from_slice(s);
-                version.set_len(&mut cell, s.len().try_into().unwrap());
+                version.set_len(
+                    &mut cell,
+                    const { usize_to_u16(size_of::<EndReasonExitPolicyV4>()) },
+                );
             }
             EndReason::Exitpolicy(Some(ExitPolicyData {
                 ip: IpAddr::V6(ip),
@@ -136,7 +141,10 @@ impl<V: DynRelayVersion> End<V> {
                 };
                 let s = s.as_bytes();
                 data[..s.len()].copy_from_slice(s);
-                version.set_len(&mut cell, s.len().try_into().unwrap());
+                version.set_len(
+                    &mut cell,
+                    const { usize_to_u16(size_of::<EndReasonExitPolicyV6>()) },
+                );
             }
             r => {
                 data[0] = r.as_u8();

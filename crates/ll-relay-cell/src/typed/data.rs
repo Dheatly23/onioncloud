@@ -20,6 +20,7 @@ pub struct Data<V = V0> {
     version: V,
 }
 
+#[expect(clippy::missing_fields_in_debug)]
 impl<V: Debug + DynRelayVersion> Debug for Data<V> {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let data = base64u_encode(self.data());

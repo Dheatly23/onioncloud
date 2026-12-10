@@ -30,3 +30,9 @@ pub(crate) const fn base64u_encode(s: &[u8]) -> impl '_ + Debug {
 
     S(s)
 }
+
+#[expect(clippy::cast_possible_truncation)]
+pub(crate) const fn usize_to_u16(v: usize) -> u16 {
+    assert!(v < 65536, "value >= 65536");
+    v as _
+}

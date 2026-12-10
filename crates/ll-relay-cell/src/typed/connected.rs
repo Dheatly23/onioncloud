@@ -1,4 +1,5 @@
 //! `CONNECTED` relay cell.
+#![allow(clippy::cast_possible_truncation)]
 
 use std::net::IpAddr;
 use std::num::NonZeroU16;
@@ -6,6 +7,7 @@ use std::ops::{BitOr, BitOrAssign};
 use std::ptr::from_ref;
 use std::str::{from_utf8, from_utf8_unchecked};
 
+use onioncloud_ll_cell::error::CellNotFitError;
 use onioncloud_ll_cell::fixed::FixedCell;
 use zerocopy::byteorder::big_endian::U32;
 use zerocopy::{transmute_mut, transmute_ref};
@@ -97,31 +99,42 @@ impl<V: DynRelayVersion> Connected<V> {
 
     /// Create new [`Connected`].
     ///
-    /// Returns [`None`] if data does not fit cell.
-    #[must_use]
+    /// # Errors
+    ///
+    /// Returns error if data does not fit cell.
     pub fn new_checked(
         mut cell: FixedCell,
         version: V,
         stream_id: NonZeroU16,
         data: ConnectedData<'_>,
-    ) -> Option<Self> {
-        let Some((a, [n, r @ ..])) = version
+    ) -> Result<Self, CellNotFitError> {
+        let mut exp_len = data.addr.len().saturating_add(1);
+        let Some((addr, [z, rest @ ..])) = version
             .data_padding_mut(&mut cell)
             .split_at_mut_checked(data.addr.len())
         else {
-            return None;
+            return Err(CellNotFitError::with_expected_len(exp_len));
         };
 
-        let mut l = u16::try_from(a.len()).ok()?.checked_add(1)?;
+        let mut len = u16::try_from(addr.len())
+            .ok()
+            .and_then(|v| v.checked_add(1))
+            .ok_or_else(|| CellNotFitError::with_expected_len(exp_len))?;
         if let Flags(f @ 1..) = data.flags {
-            let b: &mut U32 = transmute_mut!(r.first_chunk_mut::<4>()?);
-            l = l.checked_add(4)?;
+            exp_len = exp_len.saturating_add(4);
+            len = len
+                .checked_add(4)
+                .ok_or_else(|| CellNotFitError::with_expected_len(exp_len))?;
+            let b: &mut U32 = transmute_mut!(
+                rest.first_chunk_mut::<4>()
+                    .ok_or_else(|| CellNotFitError::with_expected_len(exp_len))?
+            );
             b.set(f);
         }
-        a.copy_from_slice(data.addr.as_bytes());
-        *n = 0;
+        addr.copy_from_slice(data.addr.as_bytes());
+        *z = 0;
 
-        version.set_len(&mut cell, l);
+        version.set_len(&mut cell, len);
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
         debug_assert_eq!(
@@ -129,7 +142,7 @@ impl<V: DynRelayVersion> Connected<V> {
             Some(data.addr.len()),
             "invalid cell format"
         );
-        Some(Self {
+        Ok(Self {
             stream_id,
             len: data.addr.len() as _,
             cell,
@@ -294,7 +307,8 @@ pub enum ValidAddr<'a> {
 /// // Invalid address.
 /// assert_matches!(validate_addr("abc..com:123"), None);
 /// ```
-//#[inline]
+#[expect(clippy::many_single_char_names)]
+#[inline]
 #[must_use]
 pub fn validate_addr(addr: &str) -> Option<ValidAddrPort<'_>> {
     let s = addr.as_bytes();
@@ -380,7 +394,11 @@ const fn between<const A: u8, const Z: u8>(v: u64) -> u64 {
     t & 0x0101_0101_0101_0101
 }
 
-#[expect(clippy::inline_always)]
+#[expect(
+    clippy::inline_always,
+    clippy::many_single_char_names,
+    clippy::cast_ptr_alignment
+)]
 #[inline(always)]
 fn check_addr(s: &[u8]) -> bool {
     let mut ends_dot = false;

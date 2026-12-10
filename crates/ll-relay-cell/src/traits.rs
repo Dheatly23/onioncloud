@@ -331,6 +331,7 @@ impl<T: RelayVersion> DynRelayVersion for T {
 ///
 /// It **should not** return error if the [`command`](`CellHeader::command`) ID does not match.
 /// If the command ID does not match, return `Ok(None)` instead.
+#[allow(clippy::missing_errors_doc)]
 pub trait TryFromRelay<V: DynRelayVersion>: Sized {
     type Error;
 
