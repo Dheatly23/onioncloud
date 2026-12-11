@@ -115,6 +115,18 @@ pub unsafe trait RelayVersion {
         self.data_padding(cell).borrow().get(..len)
     }
 
+    /// Gets reference to payload.
+    ///
+    /// # Safety
+    ///
+    /// [`len`] must be valid.
+    #[inline]
+    unsafe fn data_unchecked<'a>(&self, cell: &'a FixedCell) -> &'a [u8] {
+        let len = self.len(cell) as usize;
+        // SAFETY: Safety contract satisfied.
+        unsafe { self.data_padding(cell).as_ref().get_unchecked(..len) }
+    }
+
     /// Gets mutable reference to payload.
     ///
     /// # Panics
@@ -133,6 +145,22 @@ pub unsafe trait RelayVersion {
     fn data_mut_checked<'a>(&self, cell: &'a mut FixedCell) -> Option<&'a mut [u8]> {
         let len = self.len(cell) as usize;
         self.data_padding_mut(cell).borrow_mut().get_mut(..len)
+    }
+
+    /// Gets mutable reference to payload.
+    ///
+    /// # Safety
+    ///
+    /// [`len`] must be valid.
+    #[inline]
+    unsafe fn data_mut_unchecked<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
+        let len = self.len(cell) as usize;
+        // SAFETY: Safety contract satisfied.
+        unsafe {
+            self.data_padding_mut(cell)
+                .as_mut()
+                .get_unchecked_mut(..len)
+        }
     }
 }
 
@@ -194,6 +222,11 @@ where
     }
 
     #[inline]
+    unsafe fn data_unchecked<'a>(&self, cell: &'a FixedCell) -> &'a [u8] {
+        unsafe { <T::Target as RelayVersion>::data_unchecked(&**self, cell) }
+    }
+
+    #[inline]
     fn data_mut<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
         <T::Target as RelayVersion>::data_mut(&**self, cell)
     }
@@ -201,6 +234,11 @@ where
     #[inline]
     fn data_mut_checked<'a>(&self, cell: &'a mut FixedCell) -> Option<&'a mut [u8]> {
         <T::Target as RelayVersion>::data_mut_checked(&**self, cell)
+    }
+
+    #[inline]
+    unsafe fn data_mut_unchecked<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
+        unsafe { <T::Target as RelayVersion>::data_mut_unchecked(&**self, cell) }
     }
 }
 
@@ -258,6 +296,18 @@ pub unsafe trait DynRelayVersion {
         self.data_padding(cell).get(..len)
     }
 
+    /// Gets reference to payload.
+    ///
+    /// # Safety
+    ///
+    /// [`len`] must be valid.
+    #[inline]
+    unsafe fn data_unchecked<'a>(&self, cell: &'a FixedCell) -> &'a [u8] {
+        let len = self.len(cell) as usize;
+        // SAFETY: Safety contract satisfied.
+        unsafe { self.data_padding(cell).get_unchecked(..len) }
+    }
+
     /// Gets mutable reference to payload.
     ///
     /// # Panics
@@ -276,6 +326,18 @@ pub unsafe trait DynRelayVersion {
     fn data_mut_checked<'a>(&self, cell: &'a mut FixedCell) -> Option<&'a mut [u8]> {
         let len = self.len(cell) as usize;
         self.data_padding_mut(cell).get_mut(..len)
+    }
+
+    /// Gets mutable reference to payload.
+    ///
+    /// # Safety
+    ///
+    /// [`len`] must be valid.
+    #[inline]
+    unsafe fn data_mut_unchecked<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
+        let len = self.len(cell) as usize;
+        // SAFETY: Safety contract satisfied.
+        unsafe { self.data_padding_mut(cell).get_unchecked_mut(..len) }
     }
 }
 
@@ -331,6 +393,11 @@ unsafe impl<T: RelayVersion> DynRelayVersion for T {
     }
 
     #[inline]
+    unsafe fn data_unchecked<'a>(&self, cell: &'a FixedCell) -> &'a [u8] {
+        unsafe { <T as RelayVersion>::data_unchecked(self, cell) }
+    }
+
+    #[inline]
     fn data_mut<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
         <T as RelayVersion>::data_mut(self, cell)
     }
@@ -338,6 +405,11 @@ unsafe impl<T: RelayVersion> DynRelayVersion for T {
     #[inline]
     fn data_mut_checked<'a>(&self, cell: &'a mut FixedCell) -> Option<&'a mut [u8]> {
         <T as RelayVersion>::data_mut_checked(self, cell)
+    }
+
+    #[inline]
+    unsafe fn data_mut_unchecked<'a>(&self, cell: &'a mut FixedCell) -> &'a mut [u8] {
+        unsafe { <T as RelayVersion>::data_mut_unchecked(self, cell) }
     }
 }
 

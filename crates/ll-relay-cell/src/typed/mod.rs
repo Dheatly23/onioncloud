@@ -6,6 +6,7 @@ pub mod connected;
 pub mod data;
 pub mod drop;
 pub mod end;
+pub mod introduce;
 pub mod padding_negotiate;
 pub mod sendme;
 
@@ -23,6 +24,8 @@ pub use data::Data;
 pub use drop::Drop;
 #[doc(no_inline)]
 pub use end::End;
+#[doc(no_inline)]
+pub use introduce::{Introduce1, Introduce2};
 #[doc(no_inline)]
 pub use padding_negotiate::{PaddingNegotiate, PaddingNegotiated};
 #[doc(no_inline)]
@@ -46,6 +49,8 @@ impl_cachable![
     Data,
     Drop,
     End,
+    Introduce1,
+    Introduce2,
     PaddingNegotiate,
     PaddingNegotiated,
     Sendme,
