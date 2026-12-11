@@ -41,7 +41,25 @@ pub trait ArrayLike:
 impl<const N: usize> ArrayLike for [u8; N] {}
 
 /// Trait for relay versioning.
-pub trait RelayVersion {
+///
+/// # Safety
+///
+/// It's required that all borrows returned must:
+/// - Points to data inside cell.
+/// - Have consistent address/offset and sizing.
+///   (Unless pointed value is zero-sized, then the address may be any nonzero pointer to it).
+///
+///   `(version.data_padding(&cell) as *const _).addr() == (version.data_padding(&cell) as *const _).addr()`
+/// - Be pinned. This should be automatic as [`FixedCell`] content is also pinned.
+///
+/// For non-borrow return value and [`Option`] wrapper, the requirements are:
+/// - Must be identical if the cell is unchanged.
+/// - Setter must update the value to the set value.
+///
+/// Violation of these safety requirements will cause panics and access violation.
+/// Users of relay version may cache the raw pointers because it's address will not change/is pinned.
+/// Same with any other getter values.
+pub unsafe trait RelayVersion {
     /// Type of payload.
     ///
     /// Should be an array.
@@ -118,7 +136,7 @@ pub trait RelayVersion {
     }
 }
 
-impl<T> RelayVersion for T
+unsafe impl<T> RelayVersion for T
 where
     T: Deref,
     T::Target: RelayVersion,
@@ -187,7 +205,11 @@ where
 }
 
 /// Trait for relay versioning (dyn-safe).
-pub trait DynRelayVersion {
+///
+/// # Safety
+///
+/// See [`RelayVersion`] safety requirement.
+pub unsafe trait DynRelayVersion {
     /// Gets relay command.
     fn command(&self, cell: &FixedCell) -> u8;
 
@@ -257,7 +279,7 @@ pub trait DynRelayVersion {
     }
 }
 
-impl<T: RelayVersion> DynRelayVersion for T {
+unsafe impl<T: RelayVersion> DynRelayVersion for T {
     #[inline]
     fn command(&self, cell: &FixedCell) -> u8 {
         <T as RelayVersion>::command(self, cell)

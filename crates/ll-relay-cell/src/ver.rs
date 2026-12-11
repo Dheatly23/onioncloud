@@ -19,7 +19,7 @@ pub enum Ver {
     V1,
 }
 
-impl DynRelayVersion for Ver {
+unsafe impl DynRelayVersion for Ver {
     #[inline]
     fn command(&self, cell: &FixedCell) -> u8 {
         match self {

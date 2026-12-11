@@ -39,7 +39,7 @@ struct Data {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct V1;
 
-impl RelayVersion for V1 {
+unsafe impl RelayVersion for V1 {
     type Data = [u8; DATA_SIZE];
 
     #[inline]
