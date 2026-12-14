@@ -3,6 +3,7 @@
 //! See also: [spec](https://spec.torproject.org/padding-spec/circuit-level-padding.html#circuit-level-padding).
 
 use std::mem::size_of;
+use std::ptr::from_ref;
 
 use onioncloud_ll_cell::fixed::FixedCell;
 use zerocopy::byteorder::big_endian::U32;
@@ -11,7 +12,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, transmut
 use crate::AutoReturnCell;
 use crate::error::{CellCastError, CellFormatError, NonZeroStreamID};
 use crate::traits::{DynRelayVersion, RelayVersion, TryFromRelay};
-use crate::utils::usize_to_u16;
+use crate::utils::{CellWithPadding, usize_to_u16};
 use crate::v0::V0;
 use crate::v1::V1;
 
@@ -105,30 +106,22 @@ impl<V: DynRelayVersion> PaddingNegotiate<V> {
     }
 
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
     pub fn data_dyn(&self) -> Option<PaddingNegotiateData> {
-        let d = self.version.data(&self.cell);
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        let d = unsafe { self.version.data_unchecked(&self.cell) };
         if d.is_empty() {
             return None;
         }
 
-        let t = CellWithPadding::<PaddingNegotiateCellData>::ref_from_bytes(d).unwrap();
-        Some(t.data.to_data())
+        // SAFETY: Data is valid.
+        let t = unsafe { &*from_ref(d).cast::<PaddingNegotiateCellData>() };
+        Some(t.to_data())
     }
 }
 
 impl<V: RelayVersion> PaddingNegotiate<V> {
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
     pub fn data(&self) -> Option<PaddingNegotiateData> {
         if self.version.len(&self.cell) == 0 {
@@ -251,20 +244,17 @@ impl<V: DynRelayVersion> PaddingNegotiated<V> {
     }
 
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
     pub fn data_dyn(&self) -> Option<PaddingNegotiatedData> {
-        let d = self.version.data(&self.cell);
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        let d = unsafe { self.version.data_unchecked(&self.cell) };
         if d.is_empty() {
             return None;
         }
 
-        let t = CellWithPadding::<PaddingNegotiatedCellData>::ref_from_bytes(d).unwrap();
-        Some(t.data.to_data())
+        // SAFETY: Data is valid.
+        let t = unsafe { &*from_ref(d).cast::<PaddingNegotiatedCellData>() };
+        Some(t.to_data())
     }
 }
 
@@ -445,13 +435,6 @@ impl PaddingNegotiatedCellData {
             machine_ctr: machine_ctr.into(),
         }
     }
-}
-
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
-#[repr(C)]
-struct CellWithPadding<T> {
-    data: T,
-    rest: [u8],
 }
 
 fn check_padding_negotiate(s: &[u8]) -> bool {

@@ -15,18 +15,16 @@ use crate::v1::V1;
 
 /// `DATA` relay cell.
 pub struct Data<V = V0> {
-    stream_id: NonZeroU16,
     cell: FixedCell,
     version: V,
 }
 
-#[expect(clippy::missing_fields_in_debug)]
 impl<V: Debug + DynRelayVersion> Debug for Data<V> {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let data = base64u_encode(self.data());
         f.debug_struct("Data")
             .field("version", &self.version)
-            .field("stream_id", &self.stream_id)
+            .field("stream_id", &self.version.stream_id(&self.cell))
             .field("data", &data)
             .finish()
     }
@@ -46,12 +44,13 @@ impl<V: DynRelayVersion> TryFromRelay<V> for Data<V> {
         if version.command(c) != Self::ID {
             return Ok(None);
         }
-        let stream_id = NonZeroU16::new(version.stream_id(c)).ok_or(ZeroStreamID)?;
+        if version.stream_id(c) == 0 {
+            return Err(ZeroStreamID.into());
+        }
         version
             .data_checked(c)
             .ok_or_else(CellFormatError::default)?;
         Ok(Some(Self {
-            stream_id,
             cell: cell.into_inner(),
             version,
         }))
@@ -116,25 +115,25 @@ impl<V: DynRelayVersion> Data<V> {
         version.set_len(&mut cell, l);
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
+        debug_assert!(version.data_checked(&cell).is_some(), "data is invalid");
+        Self { cell, version }
     }
 
     /// Gets reference to data.
     #[inline]
     #[must_use]
     pub fn data(&self) -> &[u8] {
-        self.version.data(&self.cell)
+        // SAFETY: RelayVersion safety contract means data must always be valid.
+        unsafe { self.version.data_unchecked(&self.cell) }
     }
 
     /// Gets mutable reference to data.
     #[inline]
     #[must_use]
     pub fn data_mut(&mut self) -> &mut [u8] {
-        self.version.data_mut(&mut self.cell)
+        // SAFETY: RelayVersion safety contract means data must always be valid.
+        unsafe { self.version.data_mut_unchecked(&mut self.cell) }
     }
 
     /// Gets reference to data and padding.
@@ -155,13 +154,13 @@ impl<V: DynRelayVersion> Data<V> {
     #[inline]
     #[must_use]
     pub fn stream_id(&self) -> NonZeroU16 {
-        self.stream_id
+        // SAFETY: RelayVersion safety contract means if stream_id is nonzero it'll be forever nonzero.
+        unsafe { NonZeroU16::new_unchecked(self.version.stream_id(&self.cell)) }
     }
 
     /// Sets stream ID.
     #[inline]
     pub fn set_stream_id(&mut self, stream_id: NonZeroU16) {
-        self.stream_id = stream_id;
         self.version.set_stream_id(&mut self.cell, stream_id.into());
     }
 }

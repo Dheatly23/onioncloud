@@ -309,6 +309,7 @@ fn check_data(s: &[u8]) -> bool {
     rest.len() > len
 }
 
+#[inline]
 unsafe fn auth_key(s: &[u8]) -> &[u8; 32] {
     unsafe {
         &*from_ref(s.get_unchecked(size_of::<IntroduceHeader>()..size_of::<IntroduceHeader>() + 32))
@@ -316,6 +317,7 @@ unsafe fn auth_key(s: &[u8]) -> &[u8; 32] {
     }
 }
 
+#[inline]
 unsafe fn auth_key_mut(s: &mut [u8]) -> &mut [u8; 32] {
     unsafe {
         &mut *from_mut(

@@ -20,7 +20,6 @@ use crate::v1::V1;
 
 /// `BEGIN` relay cell.
 pub struct Begin<V = V0> {
-    stream_id: NonZeroU16,
     len: u16,
     cell: FixedCell,
     version: V,
@@ -40,14 +39,15 @@ impl<V: DynRelayVersion> TryFromRelay<V> for Begin<V> {
         if version.command(c) != Self::ID {
             return Ok(None);
         }
-        let stream_id = NonZeroU16::new(version.stream_id(c)).ok_or(ZeroStreamID)?;
+        if version.stream_id(c) == 0 {
+            return Err(ZeroStreamID.into());
+        }
         let len = version
             .data_checked(c)
             .and_then(check_data)
             .ok_or_else(CellFormatError::default)?;
 
         Ok(Some(Self {
-            stream_id,
             len,
             cell: cell.into_inner(),
             version,
@@ -137,8 +137,8 @@ impl<V: DynRelayVersion> Begin<V> {
             Some(data.addr.len()),
             "invalid cell format"
         );
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
         Ok(Self {
-            stream_id,
             len: data.addr.len() as _,
             cell,
             version,
@@ -149,37 +149,39 @@ impl<V: DynRelayVersion> Begin<V> {
     #[inline]
     #[must_use]
     pub fn stream_id(&self) -> NonZeroU16 {
-        self.stream_id
+        // SAFETY: RelayVersion safety contract means if stream_id is nonzero it'll be forever nonzero.
+        unsafe { NonZeroU16::new_unchecked(self.version.stream_id(&self.cell)) }
     }
 
     /// Sets stream ID.
     #[inline]
     pub fn set_stream_id(&mut self, stream_id: NonZeroU16) {
-        self.stream_id = stream_id;
         self.version.set_stream_id(&mut self.cell, stream_id.into());
     }
 
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
     pub fn data(&self) -> BeginData<'_> {
-        let (addr, r) = self.version.data(&self.cell).split_at(self.len as _);
-        let flags = Flags(if r.len() <= 1 {
-            0
-        } else {
-            let t: &U32 = transmute_ref!(<&[u8; 4]>::try_from(&r[1..5]).unwrap());
-            t.get()
-        });
+        unsafe fn f(s: &[u8], len: u16) -> BeginData<'_> {
+            let (addr, r) = unsafe { s.split_at_unchecked(usize::from(len)) };
+            let flags = Flags(if r.len() <= 1 {
+                0
+            } else {
+                // SAFETY: Flags must follow.
+                let t: &U32 =
+                    transmute_ref!(<&[u8; 4]>::try_from(unsafe { r.get_unchecked(1..5) }).unwrap());
+                t.get()
+            });
 
-        BeginData {
-            // SAFETY: Address has been checked to be UTF-8
-            addr: unsafe { from_utf8_unchecked(addr) },
-            flags,
+            BeginData {
+                // SAFETY: Address has been checked to be UTF-8
+                addr: unsafe { from_utf8_unchecked(addr) },
+                flags,
+            }
         }
+
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        unsafe { f(self.version.data_unchecked(&self.cell), self.len) }
     }
 }
 

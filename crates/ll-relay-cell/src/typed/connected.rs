@@ -3,15 +3,16 @@
 use std::mem::size_of;
 use std::net::IpAddr;
 use std::num::NonZeroU16;
+use std::ptr::from_ref;
 
 use onioncloud_ll_cell::fixed::FixedCell;
 use zerocopy::byteorder::big_endian::U32;
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned, transmute_ref};
 
 use crate::AutoReturnCell;
 use crate::error::{CellCastError, CellFormatError, ZeroStreamID};
-use crate::traits::{DynRelayVersion, TryFromRelay};
-use crate::utils::usize_to_u16;
+use crate::traits::{DynRelayVersion, RelayVersion, TryFromRelay};
+use crate::utils::{CellWithPadding, usize_to_u16};
 use crate::v0::V0;
 use crate::v1::V1;
 
@@ -33,7 +34,6 @@ struct ConnectedIpv6 {
 
 /// `CONNECTED` relay cell.
 pub struct Connected<V = V0> {
-    stream_id: NonZeroU16,
     cell: FixedCell,
     version: V,
 }
@@ -52,13 +52,14 @@ impl<V: DynRelayVersion> TryFromRelay<V> for Connected<V> {
         if version.command(c) != Self::ID {
             return Ok(None);
         }
-        let stream_id = NonZeroU16::new(version.stream_id(c)).ok_or(ZeroStreamID)?;
+        if version.stream_id(c) == 0 {
+            return Err(ZeroStreamID.into());
+        }
         version
             .data_checked(c)
             .filter(|&s| check_data(s))
             .ok_or_else(CellFormatError::default)?;
         Ok(Some(Self {
-            stream_id,
             cell: cell.into_inner(),
             version,
         }))
@@ -152,12 +153,9 @@ impl<V: DynRelayVersion> Connected<V> {
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
         debug_assert!(check_data(version.data(&cell)), "invalid cell format");
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
 
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        Self { cell, version }
     }
 
     /// Create empty [`Connected`].
@@ -167,33 +165,31 @@ impl<V: DynRelayVersion> Connected<V> {
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
         debug_assert!(check_data(version.data(&cell)), "invalid cell format");
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
 
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        Self { cell, version }
     }
 
-    /// Gets connected IP address.
+    /// Gets cell data.
     ///
     /// Returns [`None`] if no data is given.
     #[inline]
     #[must_use]
-    pub fn data(&self) -> Option<ConnectedData> {
-        let s = self.version.data(&self.cell);
-        if let Ok(s) = ConnectedIpv6::ref_from_bytes(s)
-            && s.zeros == [0; 4]
-        {
-            Some(ConnectedData {
-                ip: IpAddr::from(s.ip),
-                ttl: s.ttl.get(),
-            })
-        } else if let Ok(s) = ConnectedIpv4::ref_from_bytes(s) {
-            Some(ConnectedData {
-                ip: IpAddr::from(s.ip),
-                ttl: s.ttl.get(),
-            })
+    pub fn data_dyn(&self) -> Option<ConnectedData> {
+        let s = self.version.data_padding(&self.cell);
+        let l = usize::from(self.version.len(&self.cell));
+        debug_assert!(s.len() >= l, "s.len() < l ({} < {l})", s.len());
+
+        if l == size_of::<ConnectedIpv6>() {
+            // SAFETY: s.len() >= l
+            let s: &[u8; const { size_of::<ConnectedIpv6>() }] = unsafe { &*from_ref(s).cast() };
+            let s: &ConnectedIpv6 = transmute_ref!(s);
+            Some(s.to_data())
+        } else if l == size_of::<ConnectedIpv4>() {
+            // SAFETY: s.len() >= l
+            let s: &[u8; const { size_of::<ConnectedIpv4>() }] = unsafe { &*from_ref(s).cast() };
+            let s: &ConnectedIpv4 = transmute_ref!(s);
+            Some(s.to_data())
         } else {
             None
         }
@@ -203,14 +199,41 @@ impl<V: DynRelayVersion> Connected<V> {
     #[inline]
     #[must_use]
     pub fn stream_id(&self) -> NonZeroU16 {
-        self.stream_id
+        // SAFETY: RelayVersion safety contract means if stream_id is nonzero it'll be forever nonzero.
+        unsafe { NonZeroU16::new_unchecked(self.version.stream_id(&self.cell)) }
     }
 
     /// Sets stream ID.
     #[inline]
     pub fn set_stream_id(&mut self, stream_id: NonZeroU16) {
-        self.stream_id = stream_id;
         self.version.set_stream_id(&mut self.cell, stream_id.into());
+    }
+}
+
+impl<V: RelayVersion> Connected<V> {
+    /// Gets cell data.
+    ///
+    /// Returns [`None`] if no data is given.
+    #[inline]
+    #[must_use]
+    pub fn data(&self) -> Option<ConnectedData> {
+        let s = self.version.data_padding(&self.cell);
+        let l = usize::from(self.version.len(&self.cell));
+        debug_assert!(
+            s.as_ref().len() >= l,
+            "s.len() < l ({} < {l})",
+            s.as_ref().len()
+        );
+
+        if l == size_of::<ConnectedIpv6>() {
+            let s: &CellWithPadding<ConnectedIpv6> = transmute_ref!(s);
+            Some(s.data.to_data())
+        } else if l == size_of::<ConnectedIpv4>() {
+            let s: &CellWithPadding<ConnectedIpv4> = transmute_ref!(s);
+            Some(s.data.to_data())
+        } else {
+            None
+        }
     }
 }
 
@@ -240,6 +263,24 @@ pub struct ConnectedData {
     pub ip: IpAddr,
     /// Time to live.
     pub ttl: u32,
+}
+
+impl ConnectedIpv4 {
+    fn to_data(&self) -> ConnectedData {
+        ConnectedData {
+            ip: self.ip.into(),
+            ttl: self.ttl.get(),
+        }
+    }
+}
+
+impl ConnectedIpv6 {
+    fn to_data(&self) -> ConnectedData {
+        ConnectedData {
+            ip: self.ip.into(),
+            ttl: self.ttl.get(),
+        }
+    }
 }
 
 fn check_data(s: &[u8]) -> bool {

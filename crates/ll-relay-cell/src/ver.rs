@@ -1,6 +1,7 @@
 //! Versioned relay wrapper.
 
 use onioncloud_ll_cell::fixed::FixedCell;
+use zerocopy::Immutable;
 
 use crate::traits::DynRelayVersion;
 use crate::v0::V0;
@@ -9,7 +10,7 @@ use crate::v1::V1;
 /// Versioned relay type.
 ///
 /// Useful if you protocol version is defined at runtime.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Immutable)]
 #[non_exhaustive]
 pub enum Ver {
     /// V0

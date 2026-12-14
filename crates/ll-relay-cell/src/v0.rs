@@ -24,7 +24,7 @@ struct Data {
 }
 
 /// V0 relay type.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Immutable)]
 pub struct V0;
 
 unsafe impl RelayVersion for V0 {

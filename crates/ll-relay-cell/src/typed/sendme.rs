@@ -141,14 +141,11 @@ impl<V: DynRelayVersion> Sendme<V> {
     }
 
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
+    #[expect(clippy::missing_panics_doc)]
     pub fn data_dyn(&self) -> Option<SendmeData> {
-        let d = self.version.data(&self.cell);
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        let d = unsafe { self.version.data_unchecked(&self.cell) };
         if d.is_empty() {
             return None;
         }
@@ -159,19 +156,15 @@ impl<V: DynRelayVersion> Sendme<V> {
             1 => SendmeData::V1 {
                 digest: t.data[..20].try_into().unwrap(),
             },
-            v => panic!("invalid SENDME version {v}"),
+            v => unreachable!("invalid SENDME version {v}"),
         })
     }
 }
 
 impl<V: RelayVersion> Sendme<V> {
     /// Gets cell data.
-    ///
-    /// # Panics
-    ///
-    /// Panics if cell format is invalid.
-    /// (Should not happen with typical relay version).
     #[inline]
+    #[expect(clippy::missing_panics_doc)]
     pub fn data(&self) -> Option<SendmeData> {
         if self.version.len(&self.cell) == 0 {
             return None;
@@ -183,7 +176,7 @@ impl<V: RelayVersion> Sendme<V> {
             1 => SendmeData::V1 {
                 digest: t.data[..20].try_into().unwrap(),
             },
-            v => panic!("invalid SENDME version {v}"),
+            v => unreachable!("invalid SENDME version {v}"),
         })
     }
 }

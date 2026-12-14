@@ -33,7 +33,6 @@ struct EndReasonExitPolicyV6 {
 
 /// `END` relay cell.
 pub struct End<V = V0> {
-    stream_id: NonZeroU16,
     cell: FixedCell,
     version: V,
 }
@@ -52,12 +51,13 @@ impl<V: DynRelayVersion> TryFromRelay<V> for End<V> {
         if version.command(c) != Self::ID {
             return Ok(None);
         }
-        let stream_id = NonZeroU16::new(version.stream_id(c)).ok_or(ZeroStreamID)?;
+        if version.stream_id(c) == 0 {
+            return Err(ZeroStreamID.into());
+        }
         version
             .data_checked(c)
             .ok_or_else(CellFormatError::default)?;
         Ok(Some(Self {
-            stream_id,
             cell: cell.into_inner(),
             version,
         }))
@@ -154,11 +154,8 @@ impl<V: DynRelayVersion> End<V> {
 
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
+        Self { cell, version }
     }
 
     /// Create new [`End`] without end reason.
@@ -167,11 +164,8 @@ impl<V: DynRelayVersion> End<V> {
         version.set_len(&mut cell, 0);
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
+        Self { cell, version }
     }
 
     /// Gets end reason.
@@ -180,7 +174,9 @@ impl<V: DynRelayVersion> End<V> {
     #[inline]
     #[must_use]
     pub fn reason(&self) -> Option<EndReason> {
-        let [r, s @ ..] = self.version.data(&self.cell) else {
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        let data = unsafe { self.version.data_unchecked(&self.cell) };
+        let [r, s @ ..] = data else {
             return None;
         };
         let mut s = s;
@@ -212,13 +208,13 @@ impl<V: DynRelayVersion> End<V> {
     #[inline]
     #[must_use]
     pub fn stream_id(&self) -> NonZeroU16 {
-        self.stream_id
+        // SAFETY: RelayVersion safety contract means if stream_id is nonzero it'll be forever nonzero.
+        unsafe { NonZeroU16::new_unchecked(self.version.stream_id(&self.cell)) }
     }
 
     /// Sets stream ID.
     #[inline]
     pub fn set_stream_id(&mut self, stream_id: NonZeroU16) {
-        self.stream_id = stream_id;
         self.version.set_stream_id(&mut self.cell, stream_id.into());
     }
 }

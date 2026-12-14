@@ -13,7 +13,6 @@ use crate::v1::V1;
 
 /// `BEGIN_DIR` relay cell.
 pub struct BeginDir<V = V0> {
-    stream_id: NonZeroU16,
     cell: FixedCell,
     version: V,
 }
@@ -22,7 +21,7 @@ impl<V: Debug + DynRelayVersion> Debug for BeginDir<V> {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("BeginDir")
             .field("version", &self.version)
-            .field("stream_id", &self.stream_id)
+            .field("stream_id", &self.version.stream_id(&self.cell))
             .finish_non_exhaustive()
     }
 }
@@ -41,12 +40,13 @@ impl<V: DynRelayVersion> TryFromRelay<V> for BeginDir<V> {
         if version.command(c) != Self::ID {
             return Ok(None);
         }
-        let stream_id = NonZeroU16::new(version.stream_id(c)).ok_or(ZeroStreamID)?;
+        if version.stream_id(c) == 0 {
+            return Err(ZeroStreamID.into());
+        }
         version
             .data_checked(c)
             .ok_or_else(CellFormatError::default)?;
         Ok(Some(Self {
-            stream_id,
             cell: cell.into_inner(),
             version,
         }))
@@ -85,24 +85,21 @@ impl<V: DynRelayVersion> BeginDir<V> {
         version.set_len(&mut cell, 0);
         version.set_command(&mut cell, Self::ID);
         version.set_stream_id(&mut cell, stream_id.into());
-        Self {
-            stream_id,
-            cell,
-            version,
-        }
+        debug_assert_eq!(version.stream_id(&cell), stream_id.into());
+        Self { cell, version }
     }
 
     /// Gets stream ID.
     #[inline]
     #[must_use]
     pub fn stream_id(&self) -> NonZeroU16 {
-        self.stream_id
+        // SAFETY: RelayVersion safety contract means if stream_id is nonzero it'll be forever nonzero.
+        unsafe { NonZeroU16::new_unchecked(self.version.stream_id(&self.cell)) }
     }
 
     /// Sets stream ID.
     #[inline]
     pub fn set_stream_id(&mut self, stream_id: NonZeroU16) {
-        self.stream_id = stream_id;
         self.version.set_stream_id(&mut self.cell, stream_id.into());
     }
 }

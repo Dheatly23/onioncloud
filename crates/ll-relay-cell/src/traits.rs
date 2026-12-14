@@ -44,6 +44,9 @@ impl<const N: usize> ArrayLike for [u8; N] {}
 ///
 /// # Safety
 ///
+/// **NOTE:** This requirement list may be incomplete. Additional rules might be added, without breaking semver.
+/// Please stick to v0 and v1 relay versions.
+///
 /// It's required that all borrows returned must:
 /// - Points to data inside cell.
 /// - Have consistent address/offset and sizing.
@@ -54,12 +57,17 @@ impl<const N: usize> ArrayLike for [u8; N] {}
 ///
 /// For non-borrow return value and [`Option`] wrapper, the requirements are:
 /// - Must be identical if the cell is unchanged.
-/// - Setter must update the value to the set value.
+/// - Setter must only update the value to the set value.
+///
+/// Additional requirements:
+/// - Any method that isn't a setter must not mutate the cell content.
+/// - All `data*` methods must return the same address/offset.
+/// - Overriding provided methods must preserve it's semantic exactly.
 ///
 /// Violation of these safety requirements will cause panics and access violation.
 /// Users of relay version may cache the raw pointers because it's address will not change/is pinned.
 /// Same with any other getter values.
-pub unsafe trait RelayVersion {
+pub unsafe trait RelayVersion: Immutable {
     /// Type of payload.
     ///
     /// Should be an array.
@@ -166,7 +174,7 @@ pub unsafe trait RelayVersion {
 
 unsafe impl<T> RelayVersion for T
 where
-    T: Deref,
+    T: Deref + Immutable,
     T::Target: RelayVersion,
 {
     type Data = <T::Target as RelayVersion>::Data;
@@ -247,7 +255,7 @@ where
 /// # Safety
 ///
 /// See [`RelayVersion`] safety requirement.
-pub unsafe trait DynRelayVersion {
+pub unsafe trait DynRelayVersion: Immutable {
     /// Gets relay command.
     fn command(&self, cell: &FixedCell) -> u8;
 

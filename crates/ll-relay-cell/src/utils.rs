@@ -3,6 +3,14 @@
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 use base64ct::{Base64Unpadded, Encoding};
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
+
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
+#[repr(C)]
+pub(crate) struct CellWithPadding<T> {
+    pub(crate) data: T,
+    pub(crate) padding: [u8],
+}
 
 pub(crate) const fn encoded_len(l: usize) -> usize {
     ((l * 4) / 3) + !(l * 4).is_multiple_of(3) as usize
