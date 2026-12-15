@@ -90,7 +90,7 @@ impl<T: Buffer> DataBuilder<T> {
 
     /// Finalize [`DataBuilder`] and returns inner buffer.
     #[inline]
-    pub fn finalize(mut self) -> T {
+    pub fn finalize(self) -> T {
         self.buf
     }
 
@@ -106,6 +106,7 @@ impl<T: Buffer> DataBuilder<T> {
     /// # Panics
     ///
     /// Panics if `data` length is > 255.
+    #[expect(clippy::needless_pass_by_value)]
     pub fn push(&mut self, data: ExtData<'_>) -> Result<(), ExtNotFitError> {
         self.init()?;
 
@@ -210,10 +211,7 @@ impl<'a> From<&'a [u8]> for DataParser<'a> {
                 rest: Some(&data.rest),
             }
         } else if v.is_empty() {
-            Self {
-                n: 0,
-                rest: None,
-            }
+            Self { n: 0, rest: None }
         } else {
             Self {
                 n: 255,
@@ -288,10 +286,8 @@ impl ExtData<'_> {
     #[inline]
     pub fn parse_subproto(
         self,
-    ) -> Result<
-        impl Iterator<Item = SubprotoVersion> + DoubleEndedIterator + ExactSizeIterator,
-        DataFormatError,
-    > {
+    ) -> Result<impl DoubleEndedIterator<Item = SubprotoVersion> + ExactSizeIterator, DataFormatError>
+    {
         if self.ty != 3 {
             return Err(DataFormatError);
         }

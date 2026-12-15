@@ -1,5 +1,6 @@
 //! Ntor handshake.
 #![allow(clippy::default_trait_access)]
+#![allow(clippy::needless_borrows_for_generic_args)]
 
 pub mod ext;
 
@@ -9,6 +10,8 @@ use arrayvec::ArrayVec;
 use onioncloud_ll_cell::cache::{Cached, CellCache};
 use onioncloud_ll_cell::error::CellNotFitError;
 use onioncloud_ll_cell::typed::{Create2, Created2};
+use onioncloud_ll_relay_cell::DynRelayVersion;
+use onioncloud_ll_relay_cell::typed::{Introduce1, Rendezvous2};
 use rand::rngs::SysRng;
 use rand_core::UnwrapErr;
 use shake::Shake256Reader;
@@ -485,7 +488,7 @@ fn ntor3_phase1(inner: &Ntor3Inner) -> Ntor3Phase1 {
 #[inline]
 fn ntor3_client_mac(inner: &Ntor3Inner, mac: &Sha3Output, client_msg: &[u8]) -> Sha3Output {
     let mut mac = ntor3_mac(b":msg_mac", mac);
-    mac.update(inner.relay_id);
+    mac.update(&inner.relay_id);
     mac.update(inner.pk_b.as_bytes());
     mac.update(inner.pk_x.as_bytes());
     mac.update(client_msg);
@@ -508,7 +511,7 @@ fn ntor3_keystream(
     let mut hasher = ntor3_hash(b":key_seed");
     hasher.update(xy.as_bytes());
     hasher.update(inner.xb.as_bytes());
-    hasher.update(inner.relay_id);
+    hasher.update(&inner.relay_id);
     hasher.update(inner.pk_b.as_bytes());
     hasher.update(inner.pk_x.as_bytes());
     hasher.update(y);
@@ -539,7 +542,7 @@ fn ntor3_verify(
     let mut hasher = ntor3_hash(b":verify");
     hasher.update(xy.as_bytes());
     hasher.update(inner.xb.as_bytes());
-    hasher.update(inner.relay_id);
+    hasher.update(&inner.relay_id);
     hasher.update(inner.pk_b.as_bytes());
     hasher.update(inner.pk_x.as_bytes());
     hasher.update(y);
@@ -568,6 +571,245 @@ fn ntor3_auth(
     hasher.update(PROTOID3);
     hasher.update(b"Server");
     hasher.finalize().into()
+}
+
+struct NtorHSInner {
+    auth_key: EdPublicKey,
+    pk_b: CurvePublicKey,
+    pk_x: CurvePublicKey,
+    xb: CurveSharedSecret,
+}
+
+struct NtorHSClientInner {
+    i: NtorHSInner,
+    sk_x: CurveSecretKey,
+}
+
+pub struct NtorHSClientInit {
+    i: NtorHSClientInner,
+    enc: CipherKey256,
+    mac: Sha3Output,
+}
+
+impl NtorHSClientInit {
+    #[must_use]
+    pub fn new(auth_key: &EdPublicKey, onion_key: &EdPublicKey, subcred: &Sha3Output) -> Self {
+        let pk_b = CurvePublicKey::from(*onion_key);
+        let sk_x = CurveSecretKey::random_from_rng(&mut UnwrapErr(SysRng));
+
+        let xb = sk_x.diffie_hellman(&pk_b);
+        let pk_x = CurvePublicKey::from(&sk_x);
+
+        let i = NtorHSClientInner {
+            i: NtorHSInner {
+                auth_key: *auth_key,
+                pk_b,
+                pk_x,
+                xb,
+            },
+            sk_x,
+        };
+        let Ntor3Phase1 { enc, mac } = ntor_hs_phase1(&i.i, subcred);
+
+        Self { i, enc, mac }
+    }
+
+    /// Make INTRODUCE1 request.
+    ///
+    /// This consumes self and produces [`NtorHSClientRequest`].
+    ///
+    /// **NOTE:** It does not validate `ext_data`. Ensure it follows the extra data format in [`ext`].
+    ///
+    /// # Errors
+    ///
+    /// Returns error if data does not fit in cell.
+    pub fn with_intro1<V, C>(
+        self,
+        version: V,
+        cache: C,
+        ext_data: &[u8],
+        client_msg: &[u8],
+    ) -> Result<(NtorHSClientRequest, Cached<Introduce1<V>, C>), CellNotFitError>
+    where
+        V: DynRelayVersion,
+        C: CellCache,
+    {
+        let cell = Introduce1::new_checked(
+            cache.get_cached(),
+            version,
+            &self.i.i.auth_key,
+            ext_data
+                .len()
+                .saturating_add(client_msg.len())
+                .saturating_add(32 + 32),
+        )?;
+        let mut cell = Cached::new(cache, cell);
+        let (ext, data) = cell.rest_mut().split_at_mut(ext_data.len());
+        ext.copy_from_slice(ext_data);
+        let ret = self.handshake(data, client_msg);
+        Ok((ret, cell))
+    }
+
+    fn handshake(self, data: &mut [u8], client_msg: &[u8]) -> NtorHSClientRequest {
+        let (data, tail) = Sha3Output::mut_from_suffix(data).unwrap();
+        let (header, msg) = NtorHSReqHeader::mut_from_prefix(data).unwrap();
+
+        msg.copy_from_slice(client_msg);
+        Cipher256::new((&self.enc).into(), &Default::default()).unchecked_apply_keystream(msg);
+
+        header.x = *self.i.i.pk_x.as_bytes();
+        *tail = ntor_hs_client_mac(self.mac, data);
+
+        NtorHSClientRequest { i: self.i }
+    }
+}
+
+pub struct NtorHSClientRequest {
+    i: NtorHSClientInner,
+}
+
+impl NtorHSClientRequest {
+    /// Finalize handshake with RENDEZVOUS2 response.
+    ///
+    /// # Errors
+    ///
+    /// Returns error if handshake failed.
+    #[inline]
+    pub fn handshake_rend2(
+        self,
+        cell: &mut Rendezvous2,
+    ) -> Result<impl use<> + Kdf + Clone, HandshakeError> {
+        self.handshake(cell.data())
+    }
+
+    fn handshake(self, data: &[u8]) -> Result<impl use<> + Kdf + Clone, HandshakeError> {
+        let data = NtorHSResData::ref_from_bytes(data).map_err(|_| HandshakeError)?;
+
+        let pk_y = CurvePublicKey::from(data.y);
+        let xy = self.i.sk_x.diffie_hellman(&pk_y);
+
+        let (seed, verify) = ntor_hs_verify(&self.i.i, &xy, pk_y.as_bytes())?;
+        let auth = ntor_hs_auth(&self.i.i, pk_y.as_bytes(), &verify);
+        if bool::from(auth.ct_ne(&data.auth)) {
+            return Err(HandshakeError);
+        }
+
+        Ok(XofWrapper::from_reader(ntor_hs_keystream(&seed)))
+    }
+}
+
+static PROTOIDHS: &[u8] = b"tor-hs-ntor-curve25519-sha3-256-1";
+
+type NtorHSPhase1 = Ntor3Phase1;
+
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
+#[repr(C)]
+struct NtorHSReqHeader {
+    x: EdPublicKey,
+}
+
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
+#[repr(C)]
+struct NtorHSResData {
+    y: EdPublicKey,
+    auth: Sha3Output,
+}
+
+/// Derive phase 1 keys.
+#[inline]
+fn ntor_hs_phase1(inner: &NtorHSInner, subcred: &Sha3Output) -> NtorHSPhase1 {
+    use digest::Update;
+
+    let mut kdf = Shake256::default();
+    kdf.update(inner.xb.as_bytes());
+    kdf.update(&inner.auth_key);
+    kdf.update(inner.pk_x.as_bytes());
+    kdf.update(inner.pk_b.as_bytes());
+    kdf.update(PROTOIDHS);
+    kdf.update(PROTOIDHS);
+    kdf.update(b":hs_key_extract");
+    kdf.update(PROTOIDHS);
+    kdf.update(b":hs_key_expand");
+    kdf.update(subcred);
+
+    let mut out = NtorHSPhase1::new_zeroed();
+    kdf.finalize_xof_into(out.as_mut_bytes());
+    out
+}
+
+#[inline]
+fn ntor_hs_client_mac(mac: Sha3Output, data: &[u8]) -> Sha3Output {
+    let mut hasher = Sha3::new();
+    hasher.update((mac.len() as u64).to_be_bytes());
+    hasher.update(mac);
+    hasher.update(data);
+    hasher.finalize().into()
+}
+
+/// Derive key seed and verification hash.
+#[inline]
+fn ntor_hs_verify(
+    inner: &NtorHSInner,
+    xy: &CurveSharedSecret,
+    y: &EdPublicKey,
+) -> Result<(Sha3Output, Sha3Output), HandshakeError> {
+    const LEN: [u8; 8] = ((size_of::<CurveSharedSecret>() * 2
+        + size_of::<EdPublicKey>() * 4
+        + PROTOIDHS.len()) as u64)
+        .to_be_bytes();
+
+    if !xy.was_contributory() || !inner.xb.was_contributory() {
+        return Err(HandshakeError);
+    }
+
+    let mut hasher = Sha3::new();
+    hasher.update(&LEN);
+    hasher.update(xy.as_bytes());
+    hasher.update(inner.xb.as_bytes());
+    hasher.update(&inner.auth_key);
+    hasher.update(inner.pk_b.as_bytes());
+    hasher.update(inner.pk_x.as_bytes());
+    hasher.update(y);
+    hasher.update(PROTOIDHS);
+    hasher.update(PROTOIDHS);
+
+    let mut ks = hasher.clone();
+    ks.update(b":hs_key_extract");
+    hasher.update(b":hs_verify");
+    Ok((ks.finalize().into(), hasher.finalize().into()))
+}
+
+/// Derive auth tag.
+#[inline]
+fn ntor_hs_auth(inner: &NtorHSInner, y: &EdPublicKey, verify: &Sha3Output) -> Sha3Output {
+    const LEN: [u8; 8] =
+        ((size_of::<Sha3Output>() + size_of::<EdPublicKey>() * 4 + PROTOIDHS.len() + 5) as u64)
+            .to_be_bytes();
+
+    let mut hasher = Sha3::new();
+    hasher.update(&LEN);
+    hasher.update(verify);
+    hasher.update(&inner.auth_key);
+    hasher.update(inner.pk_b.as_bytes());
+    hasher.update(y);
+    hasher.update(inner.pk_x.as_bytes());
+    hasher.update(PROTOIDHS);
+    hasher.update(b"Server");
+    hasher.update(PROTOIDHS);
+    hasher.update(b":hs_mac");
+    hasher.finalize().into()
+}
+
+/// Derive KDF.
+#[inline]
+fn ntor_hs_keystream(seed: &Sha3Output) -> Shake256Reader {
+    use digest::Update;
+
+    let mut kdf = Shake256::default();
+    kdf.update(seed);
+    kdf.update(PROTOIDHS);
+    kdf.update(b":hs_key_expand");
+    kdf.finalize_xof()
 }
 
 #[cfg(test)]
