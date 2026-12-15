@@ -686,10 +686,10 @@ impl NtorHSClientRequest {
     ///
     /// Returns error if handshake failed.
     #[inline]
-    pub fn handshake_rend2(
+    pub fn handshake_rend2<V: DynRelayVersion>(
         self,
-        cell: &mut Rendezvous2,
-    ) -> Result<impl use<> + Kdf + Clone, HandshakeError> {
+        cell: &mut Rendezvous2<V>,
+    ) -> Result<impl use<V> + Kdf + Clone, HandshakeError> {
         self.handshake(cell.data())
     }
 
