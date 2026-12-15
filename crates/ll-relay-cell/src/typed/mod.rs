@@ -35,8 +35,8 @@ pub use rendezvous::{Rendezvous1, Rendezvous2};
 pub use sendme::Sendme;
 
 macro_rules! impl_cachable {
-    ($($t:ty,)*) => {$(
-        impl Cachable for $t {
+    ($($t:ident,)*) => {$(
+        impl<V> Cachable for $t<V> {
             #[inline]
             fn cache<C: ?Sized + CellCache>(self, c: &C) {
                 c.cache_cell(self.into());

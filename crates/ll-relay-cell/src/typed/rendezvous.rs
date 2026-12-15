@@ -316,6 +316,14 @@ impl<V: DynRelayVersion> Rendezvous2<V> {
         // SAFETY: RelayVersion safety contract means cell data format must always be valid.
         unsafe { self.version.data_unchecked(&self.cell) }
     }
+
+    /// Gets cell data.
+    #[inline]
+    #[must_use]
+    pub fn data_mut(&mut self) -> &mut [u8] {
+        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
+        unsafe { self.version.data_mut_unchecked(&mut self.cell) }
+    }
 }
 
 impl<V> Rendezvous2<V> {
