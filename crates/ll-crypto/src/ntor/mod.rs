@@ -634,33 +634,44 @@ impl NtorHSClientInit {
         V: DynRelayVersion,
         C: CellCache,
     {
+        let len = ext_data
+            .len()
+            .saturating_add(client_msg.len())
+            .saturating_add(32 + 32);
         let cell = Introduce1::new_checked(
             cache.get_cached(),
             version,
             &self.i.i.auth_key,
-            ext_data
-                .len()
-                .saturating_add(client_msg.len())
-                .saturating_add(32 + 32),
+            Self::pad_len(len),
         )?;
         let mut cell = Cached::new(cache, cell);
-        let (ext, data) = cell.rest_mut().split_at_mut(ext_data.len());
-        ext.copy_from_slice(ext_data);
-        let ret = self.handshake(data, client_msg);
+        let ret = self.handshake(cell.rest_mut(), ext_data, client_msg);
         Ok((ret, cell))
     }
 
-    fn handshake(self, data: &mut [u8], client_msg: &[u8]) -> NtorHSClientRequest {
+    fn handshake(self, data: &mut [u8], ext: &[u8], client_msg: &[u8]) -> NtorHSClientRequest {
         let (data, tail) = Sha3Output::mut_from_suffix(data).unwrap();
-        let (header, msg) = NtorHSReqHeader::mut_from_prefix(data).unwrap();
+        let (e, d) = data.split_at_mut(ext.len());
+        e.copy_from_slice(ext);
+        let (header, msg) = NtorHSReqHeader::mut_from_prefix(d).unwrap();
 
         msg.copy_from_slice(client_msg);
         Cipher256::new((&self.enc).into(), &Default::default()).unchecked_apply_keystream(msg);
 
         header.x = *self.i.i.pk_x.as_bytes();
-        *tail = ntor_hs_client_mac(self.mac, data);
+        *tail = ntor_hs_client_mac(&self.i.i, self.mac, data);
 
         NtorHSClientRequest { i: self.i }
+    }
+
+    #[inline]
+    fn pad_len(len: usize) -> usize {
+        for l in NTOR_HS_LENGTH {
+            if len <= l {
+                return l;
+            }
+        }
+        len
     }
 }
 
@@ -700,6 +711,8 @@ impl NtorHSClientRequest {
 
 static PROTOIDHS: &[u8] = b"tor-hs-ntor-curve25519-sha3-256-1";
 
+const NTOR_HS_LENGTH: [usize; 2] = [246, 490];
+
 type NtorHSPhase1 = Ntor3Phase1;
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout, Unaligned)]
@@ -738,10 +751,14 @@ fn ntor_hs_phase1(inner: &NtorHSInner, subcred: &Sha3Output) -> NtorHSPhase1 {
 }
 
 #[inline]
-fn ntor_hs_client_mac(mac: Sha3Output, data: &[u8]) -> Sha3Output {
+fn ntor_hs_client_mac(inner: &NtorHSInner, mac: Sha3Output, data: &[u8]) -> Sha3Output {
     let mut hasher = Sha3::new();
     hasher.update((mac.len() as u64).to_be_bytes());
     hasher.update(mac);
+    hasher.update([
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 32,
+    ]);
+    hasher.update(&inner.auth_key);
     hasher.update(data);
     hasher.finalize().into()
 }
