@@ -58,7 +58,7 @@ impl Sendme<V0> {
     /// Create new circuit [`Sendme`] with relay version 0.
     #[inline]
     #[must_use]
-    pub fn new_v0(cell: FixedCell, data: SendmeData) -> Self {
+    pub fn new_v0(cell: FixedCell, data: &SendmeData) -> Self {
         Self::new(cell, V0, data)
     }
 
@@ -74,7 +74,7 @@ impl Sendme<V1> {
     /// Create new circuit [`Sendme`] with relay version 1.
     #[inline]
     #[must_use]
-    pub fn new_v1(cell: FixedCell, data: SendmeData) -> Self {
+    pub fn new_v1(cell: FixedCell, data: &SendmeData) -> Self {
         Self::new(cell, V1, data)
     }
 
@@ -92,10 +92,11 @@ impl<V: DynRelayVersion> Sendme<V> {
     /// # Panics
     ///
     /// Panics if data does not fit cell.
-    #[expect(clippy::needless_pass_by_value)]
+    #[inline]
     #[must_use]
-    pub fn new(mut cell: FixedCell, version: V, data: SendmeData) -> Self {
-        let t = SendmeCellData::mut_from_bytes(version.data_padding_mut(&mut cell)).unwrap();
+    pub fn new(mut cell: FixedCell, version: V, data: &SendmeData) -> Self {
+        let t = SendmeCellData::mut_from_bytes(version.data_padding_mut(&mut cell))
+            .expect("cell data is too small");
         let l: u16 = match data {
             SendmeData::V0 => {
                 t.version = 0;
@@ -105,7 +106,9 @@ impl<V: DynRelayVersion> Sendme<V> {
             SendmeData::V1 { digest } => {
                 t.version = 1;
                 t.len.set(20);
-                *<&mut [u8; 20]>::try_from(&mut t.data[..20]).unwrap() = digest;
+                *<[u8; 20]>::mut_from_prefix(&mut t.data)
+                    .expect("cell data is too small")
+                    .0 = *digest;
                 3 + 20
             }
         };
@@ -117,6 +120,7 @@ impl<V: DynRelayVersion> Sendme<V> {
     }
 
     /// Create new stream [`Sendme`].
+    #[inline]
     #[must_use]
     pub fn new_stream(mut cell: FixedCell, version: V, stream_id: NonZeroU16) -> Self {
         version.set_len(&mut cell, 0);
@@ -144,13 +148,11 @@ impl<V: DynRelayVersion> Sendme<V> {
     #[inline]
     #[expect(clippy::missing_panics_doc)]
     pub fn data_dyn(&self) -> Option<SendmeData> {
-        // SAFETY: RelayVersion safety contract means cell data format must always be valid.
-        let d = unsafe { self.version.data_unchecked(&self.cell) };
-        if d.is_empty() {
+        if self.version.len(&self.cell) == 0 {
             return None;
         }
 
-        let t = SendmeCellData::ref_from_bytes(d).unwrap();
+        let t = SendmeCellData::ref_from_bytes(self.version.data_padding(&self.cell)).unwrap();
         Some(match t.version {
             0 => SendmeData::V0,
             1 => SendmeData::V1 {
@@ -242,12 +244,12 @@ mod tests {
 
     #[test]
     fn test_sendme_v0() {
-        let cell = black_box(Sendme::new_v0(Default::default(), SendmeData::V0));
+        let cell = black_box(Sendme::new_v0(Default::default(), &SendmeData::V0));
         assert_eq!(cell.data(), Some(SendmeData::V0));
         assert_eq!(cell.stream_id(), None);
         let cell = black_box(Sendme::new_v0(
             Default::default(),
-            SendmeData::V1 { digest: [1; 20] },
+            &SendmeData::V1 { digest: [1; 20] },
         ));
         assert_eq!(cell.data(), Some(SendmeData::V1 { digest: [1; 20] }));
         assert_eq!(cell.stream_id(), None);
@@ -261,12 +263,12 @@ mod tests {
 
     #[test]
     fn test_sendme_v1() {
-        let cell = black_box(Sendme::new_v1(Default::default(), SendmeData::V0));
+        let cell = black_box(Sendme::new_v1(Default::default(), &SendmeData::V0));
         assert_eq!(cell.data(), Some(SendmeData::V0));
         assert_eq!(cell.stream_id(), None);
         let cell = black_box(Sendme::new_v1(
             Default::default(),
-            SendmeData::V1 { digest: [1; 20] },
+            &SendmeData::V1 { digest: [1; 20] },
         ));
         assert_eq!(cell.data(), Some(SendmeData::V1 { digest: [1; 20] }));
         assert_eq!(cell.stream_id(), None);
