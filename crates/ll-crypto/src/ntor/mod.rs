@@ -642,7 +642,7 @@ impl NtorHSClientInit {
             cache.get_cached(),
             version,
             &self.i.i.auth_key,
-            Self::pad_len(len),
+            Self::pad_len(len)?,
         )?;
         let mut cell = Cached::new(cache, cell);
         let ret = self.handshake(cell.rest_mut(), ext_data, client_msg);
@@ -665,13 +665,13 @@ impl NtorHSClientInit {
     }
 
     #[inline]
-    fn pad_len(len: usize) -> usize {
+    fn pad_len(len: usize) -> Result<usize, CellNotFitError> {
         for l in NTOR_HS_LENGTH {
             if len <= l {
-                return l;
+                return Ok(l);
             }
         }
-        len
+        Err(CellNotFitError::default())
     }
 }
 
@@ -711,7 +711,8 @@ impl NtorHSClientRequest {
 
 static PROTOIDHS: &[u8] = b"tor-hs-ntor-curve25519-sha3-256-1";
 
-const NTOR_HS_LENGTH: [usize; 2] = [246, 490];
+const NTOR_HS_INTRO_HEADER: usize = 20 + 3 + 32;
+const NTOR_HS_LENGTH: [usize; 2] = [246 - NTOR_HS_INTRO_HEADER, 490 - NTOR_HS_INTRO_HEADER];
 
 type NtorHSPhase1 = Ntor3Phase1;
 
