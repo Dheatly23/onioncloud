@@ -8,6 +8,7 @@ pub mod drop;
 pub mod end;
 pub mod introduce;
 pub mod padding_negotiate;
+pub mod rendezvous;
 pub mod sendme;
 
 use onioncloud_ll_cell::cache::{Cachable, CellCache};
@@ -28,6 +29,8 @@ pub use end::End;
 pub use introduce::{Introduce1, Introduce2};
 #[doc(no_inline)]
 pub use padding_negotiate::{PaddingNegotiate, PaddingNegotiated};
+#[doc(no_inline)]
+pub use rendezvous::{Rendezvous1, Rendezvous2};
 #[doc(no_inline)]
 pub use sendme::Sendme;
 
@@ -53,5 +56,7 @@ impl_cachable![
     Introduce2,
     PaddingNegotiate,
     PaddingNegotiated,
+    Rendezvous1,
+    Rendezvous2,
     Sendme,
 ];
