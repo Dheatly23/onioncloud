@@ -43,7 +43,12 @@ features = [
 workspace = true
 optional = true
 
+[dependencies.hex-literal]
+workspace = true
+optional = true
+
 [dev-dependencies]
+hex-literal.workspace = true
 onioncloud-ll-relay-cell.workspace = true
 tracing.workspace = true
 
@@ -55,6 +60,7 @@ features = [
 
 [features]
 cgo = [
+  "dep:hex-literal",
   "dep:polyval",
   "dep:universal-hash",
 ]

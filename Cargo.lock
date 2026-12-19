@@ -495,6 +495,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hex-literal"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e712f64ec3850b98572bffac52e2c6f282b29fe6c5fa6d42334b30be438d95c1"
+
+[[package]]
 name = "hkdf"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -766,6 +772,7 @@ dependencies = [
  "curve25519-dalek",
  "digest",
  "ed25519-dalek",
+ "hex-literal",
  "hkdf",
  "onioncloud-ll-cell",
  "onioncloud-ll-relay-cell",
