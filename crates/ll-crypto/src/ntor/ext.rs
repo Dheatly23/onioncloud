@@ -196,7 +196,7 @@ impl<T: Buffer> DataBuilder<T> {
 ///     assert_eq!(i.data, &[4, 5, 6]);
 /// }
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[must_use]
 pub struct DataParser<'a> {
     n: u8,
@@ -298,6 +298,18 @@ impl ExtData<'_> {
             version: v.version,
         }))
     }
+}
+
+pub(crate) fn split_ext(data: &mut [u8]) -> Option<(&mut [u8], &mut [u8])> {
+    let ext = Data::ref_from_bytes(data).ok()?;
+    let n = ext.n_ext;
+    let mut s = &ext.rest;
+    for _ in 0..n {
+        let data = ExtField::ref_from_bytes(s).ok()?;
+        s = data.split_at(data.header.len.into())?.via_immutable().1;
+    }
+    let l = s.len();
+    data.split_at_mut_checked(data.len() - l)
 }
 
 #[cfg(test)]
