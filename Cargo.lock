@@ -762,6 +762,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "onioncloud-ll-circuit"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-core",
+ "onioncloud-runtime",
+ "onioncloud-tart",
+ "pin-project",
+ "test-log",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "onioncloud-ll-crypto"
 version = "0.1.0"
 dependencies = [

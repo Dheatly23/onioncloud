@@ -265,6 +265,8 @@ pub struct Return {
 
     #[cfg(debug_assertions)]
     circ_id: NonZeroU32,
+    #[cfg(debug_assertions)]
+    send_ready: bool,
 
     _phantom: PhantomData<*mut u8>,
 }
@@ -290,6 +292,8 @@ impl Return {
             cell: None,
             #[cfg(debug_assertions)]
             circ_id: handle.circ_id,
+            #[cfg(debug_assertions)]
+            send_ready: handle.send_ready,
             _phantom: PhantomData,
         }
     }
@@ -322,7 +326,21 @@ impl Return {
             );
         }
 
-        self.cell = Some((cell.data, cell.header.command));
+        self.set_raw_cell(cell.header.command, cell.data);
+    }
+
+    /// Sets raw cell to be send.
+    ///
+    /// **NOTE: DO NOT** set this unless [`Handle::send_ready`] returns [`true`]!
+    /// Sending cell when controller is not ready will cause warning and the cell will be dropped.
+    #[inline]
+    pub fn set_raw_cell(&mut self, command: u8, cell: CellTy) {
+        #[cfg(debug_assertions)]
+        if !self.send_ready {
+            panic!("Circuit is not ready to send cell!");
+        }
+
+        self.cell = Some((cell, command));
     }
 
     /// Sets cell to be send.
