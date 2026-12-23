@@ -52,24 +52,58 @@ impl FmtHex for I {
                 o = o.add(64);
             }
 
+            while l >= 8 {
+                let mut v = _mm_loadu_si64(i.cast());
+                i = i.add(8);
+                l -= 8;
+
+                // Split nibbles and interleave
+                v = _mm_unpacklo_epi8(_mm_srli_epi16(v, 4), v);
+                v = _mm_and_si128(v, _mm_set1_epi8(15));
+
+                // >= 10
+                let f = _mm_cmpgt_epi8(v, _mm_set1_epi8(9));
+
+                // Digits
+                let mut t = _mm_add_epi8(v, _mm_set1_epi8(b'0' as _));
+
+                // Tens (uppercase)
+                t = _mm_add_epi8(t, _mm_and_si128(f, _mm_set1_epi8((b'A' - b'0' - 10) as _)));
+
+                // Write
+                _mm_storeu_si128(o.cast(), t);
+                o = o.add(16);
+            }
+
             // Tail
             while l > 0 {
-                let v = *i;
+                let mut v = *i as u16;
                 i = i.add(1);
                 l -= 1;
 
-                let l = match v & 15 {
-                    i @ ..=9 => i + b'0',
-                    i => i + (b'A' - 10),
-                };
-                let h = match v >> 4 {
-                    i @ ..=9 => i + b'0',
-                    i => i + (b'A' - 10),
-                };
-                *o = h;
-                *o.add(1) = l;
+                // Split nibbles
+                v = (((v << 12) | v) >> 4) & 0x0f0f;
+
+                // >= 10
+                let mut f = v.wrapping_add(bcast_u8x2(6));
+                f >>= 4;
+                f &= bcast_u8x2(1);
+
+                // Digits
+                let mut t = v.wrapping_add(bcast_u8x2(b'0'));
+
+                // Tens (uppercase)
+                t = t.wrapping_add(f * u16::from(b'A' - b'0' - 10));
+
+                // Write
+                *o = t as u8;
+                *o.add(1) = (t >> 8) as u8;
                 o = o.add(2);
             }
         }
     }
+}
+
+const fn bcast_u8x2(v: u8) -> u16 {
+    v as u16 * 0x0101
 }

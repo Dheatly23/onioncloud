@@ -25,12 +25,12 @@ impl FmtHex for I {
                     v = ((v & 0x00f0_00f0_00f0_00f0) >> 4) | ((v & 0x000f_000f_000f_000f) << 8);
 
                     // >= 10
-                    let mut f = v.wrapping_add(bcast(6));
+                    let mut f = v.wrapping_add(bcast_u8x8(6));
                     f >>= 4;
-                    f &= bcast(1);
+                    f &= bcast_u8x8(1);
 
                     // Digits
-                    let mut t = v.wrapping_add(bcast(b'0'));
+                    let mut t = v.wrapping_add(bcast_u8x8(b'0'));
 
                     // Tens (uppercase)
                     t = t.wrapping_add(f * u64::from(b'A' - b'0' - 10));
@@ -43,26 +43,37 @@ impl FmtHex for I {
 
             // Tail
             while l > 0 {
-                let v = *i;
+                let mut v = *i as u16;
                 i = i.add(1);
                 l -= 1;
 
-                let l = match v & 15 {
-                    i @ ..=9 => i + b'0',
-                    i => i + (b'A' - 10),
-                };
-                let h = match v >> 4 {
-                    i @ ..=9 => i + b'0',
-                    i => i + (b'A' - 10),
-                };
-                *o = h;
-                *o.add(1) = l;
+                // Split nibbles
+                v = (((v << 12) | v) >> 4) & 0x0f0f;
+
+                // >= 10
+                let mut f = v.wrapping_add(bcast_u8x2(6));
+                f >>= 4;
+                f &= bcast_u8x2(1);
+
+                // Digits
+                let mut t = v.wrapping_add(bcast_u8x2(b'0'));
+
+                // Tens (uppercase)
+                t = t.wrapping_add(f * u16::from(b'A' - b'0' - 10));
+
+                // Write
+                *o = t as u8;
+                *o.add(1) = (t >> 8) as u8;
                 o = o.add(2);
             }
         }
     }
 }
 
-const fn bcast(c: u8) -> u64 {
+const fn bcast_u8x8(c: u8) -> u64 {
     (c as u64) * 0x01010101_01010101
+}
+
+const fn bcast_u8x2(v: u8) -> u16 {
+    v as u16 * 0x0101
 }
