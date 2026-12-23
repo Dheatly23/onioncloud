@@ -20,19 +20,24 @@ impl FmtHex for I {
                 l -= 16;
 
                 // Split nibbles
-                let v0 = _mm_and_si128(_mm_srli_epi16(v, 4), _mm_set1_epi8(15));
-                let v1 = _mm_and_si128(v, _mm_set1_epi8(15));
+                let c = _mm_set1_epi8(15);
+                let v0 = _mm_and_si128(_mm_srli_epi16(v, 4), c);
+                let v1 = _mm_and_si128(v, c);
 
                 // >= 10
-                let f0 = _mm_cmpgt_epi8(v0, _mm_set1_epi8(9));
-                let f1 = _mm_cmpgt_epi8(v1, _mm_set1_epi8(9));
+                let c = _mm_set1_epi8(9);
+                let f0 = _mm_cmpgt_epi8(v0, c);
+                let f1 = _mm_cmpgt_epi8(v1, c);
 
                 // Digits
-                let mut t0 = _mm_add_epi8(v0, _mm_set1_epi8(b'0' as _));
-                let mut t1 = _mm_add_epi8(v1, _mm_set1_epi8(b'0' as _));
+                let c = _mm_set1_epi8(b'0' as _);
+                let mut t0 = _mm_add_epi8(v0, c);
+                let mut t1 = _mm_add_epi8(v1, c);
+
                 // Tens (uppercase)
-                t0 = _mm_add_epi8(t0, _mm_and_si128(f0, _mm_set1_epi8(0x10 - 0b1001)));
-                t1 = _mm_add_epi8(t1, _mm_and_si128(f1, _mm_set1_epi8(0x10 - 0b1001)));
+                let c = _mm_set1_epi8((b'A' - b'0' - 10) as _);
+                t0 = _mm_add_epi8(t0, _mm_and_si128(f0, c));
+                t1 = _mm_add_epi8(t1, _mm_and_si128(f1, c));
 
                 // Interleave
                 (t0, t1) = (_mm_unpacklo_epi8(t0, t1), _mm_unpackhi_epi8(t0, t1));

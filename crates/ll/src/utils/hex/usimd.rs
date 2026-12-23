@@ -20,8 +20,8 @@ impl FmtHex for I {
                     let mut v = ((v >> (32 * i)) as u64) & 0xffff_ffff;
 
                     // Interleave with 4 0s
-                    v = ((v & 0xffff_0000) << 16) | (v & 0xffff);
-                    v = ((v & 0xff00_0000_ff00) << 8) | (v & 0x00ff_0000_00ff);
+                    v = ((v << 16) | v) & 0xffff_0000_ffff;
+                    v = ((v << 8) | v) & 0x00ff_00ff_00ff_00ff;
                     v = ((v & 0x00f0_00f0_00f0_00f0) >> 4) | ((v & 0x000f_000f_000f_000f) << 8);
 
                     // >= 10
@@ -31,8 +31,9 @@ impl FmtHex for I {
 
                     // Digits
                     let mut t = v.wrapping_add(bcast(b'0'));
+
                     // Tens (uppercase)
-                    t = t.wrapping_add(f << 4).wrapping_sub((f << 3) | f);
+                    t = t.wrapping_add(f * u64::from(b'A' - b'0' - 10));
 
                     // Write
                     write_unaligned(o.cast::<u64>(), u64::from_le(t));
@@ -63,9 +64,5 @@ impl FmtHex for I {
 }
 
 const fn bcast(c: u8) -> u64 {
-    let mut r = c as u64;
-    r |= r << 8;
-    r |= r << 16;
-    r |= r << 32;
-    r
+    (c as u64) * 0x01010101_01010101
 }

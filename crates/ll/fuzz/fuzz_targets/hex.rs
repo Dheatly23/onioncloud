@@ -7,7 +7,7 @@ use libfuzzer_sys::fuzz_target;
 use onioncloud_ll::utils::hex::aarch64;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 use onioncloud_ll::utils::hex::x86;
-use onioncloud_ll::utils::hex::{FmtHex, generic, usimd};
+use onioncloud_ll::utils::hex::{FmtHex, usimd};
 
 fn ref_impl(i: &[u8]) -> String {
     let mut ret = String::with_capacity(i.len() * 2);

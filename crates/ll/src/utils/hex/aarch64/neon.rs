@@ -17,25 +17,29 @@ impl FmtHex for I {
                 l -= 16;
 
                 // Split nibbles
-                let v0 = vandq_u8(vshrq_n_u8(v, 4), vdupq_n_u8(15));
-                let v1 = vandq_u8(v, vdupq_n_u8(15));
+                let c = vdupq_n_u8(15);
+                let v0 = vandq_u8(vshrq_n_u8(v, 4), c);
+                let v1 = vandq_u8(v, c);
 
                 // >= 10
-                let f0 = vcgtq_u8(v0, vdupq_n_u8(9));
-                let f1 = vcgtq_u8(v1, vdupq_n_u8(9));
+                let c = vdupq_n_u8(9);
+                let f0 = vcgtq_u8(v0, c);
+                let f1 = vcgtq_u8(v1, c);
 
-                // Select digit or tens (uppercase)
-                let mut t0 = vbslq_u8(vdupq_n_u8((b'A' - 10) as _), vdupq_n_u8(b'0' as _), f0);
-                let mut t1 = vbslq_u8(vdupq_n_u8((b'A' - 10) as _), vdupq_n_u8(b'0' as _), f1);
-                // Add
-                t0 = vaddq_u8(v0, t0);
-                t1 = vaddq_u8(v1, t1);
+                // Digit
+                let c = vdupq_n_u8(b'0');
+                let mut t0 = vaddq_u8(v0, c);
+                let mut t1 = vaddq_u8(v0, c);
+                // Tens (uppercase)
+                let c = vdupq_n_u8(b'A' - b'0' - 10);
+                t0 = vaddq_u8(v0, vandq_u8(f0, c));
+                t1 = vaddq_u8(v1, vandq_u8(f1, c));
 
                 // Interleave
                 let t = vzipq_u8(t0, t1);
 
                 // Write
-                vst2q_u8(o, t0);
+                vst2q_u8(o, t);
                 o = o.add(32);
             }
 
