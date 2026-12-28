@@ -5,6 +5,7 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+use super::super::usimd::fmt_hex_tail;
 use super::FmtHex;
 
 pub struct I;
@@ -30,12 +31,12 @@ impl FmtHex for I {
                 let f1 = _mm256_cmpgt_epi8(v1, c);
 
                 // Digits
-                let c = _mm256_set1_epi8(b'0' as _);
+                let c = _mm256_set1_epi8(b'0'.cast_signed());
                 let mut t0 = _mm256_add_epi8(v0, c);
                 let mut t1 = _mm256_add_epi8(v1, c);
 
                 // Tens (uppercase)
-                let c = _mm256_set1_epi8((b'A' - b'0' - 10) as _);
+                let c = _mm256_set1_epi8((b'A' - b'0' - 10).cast_signed());
                 t0 = _mm256_add_epi8(t0, _mm256_and_si256(f0, c));
                 t1 = _mm256_add_epi8(t1, _mm256_and_si256(f1, c));
 
@@ -65,45 +66,20 @@ impl FmtHex for I {
                 let f = _mm_cmpgt_epi8(v, _mm_set1_epi8(9));
 
                 // Digits
-                let mut t = _mm_add_epi8(v, _mm_set1_epi8(b'0' as _));
+                let mut t = _mm_add_epi8(v, _mm_set1_epi8(b'0'.cast_signed()));
 
                 // Tens (uppercase)
-                t = _mm_add_epi8(t, _mm_and_si128(f, _mm_set1_epi8((b'A' - b'0' - 10) as _)));
+                t = _mm_add_epi8(
+                    t,
+                    _mm_and_si128(f, _mm_set1_epi8((b'A' - b'0' - 10).cast_signed())),
+                );
 
                 // Write
                 _mm_storeu_si128(o.cast(), t);
                 o = o.add(16);
             }
 
-            // Tail
-            while l > 0 {
-                let mut v = *i as u16;
-                i = i.add(1);
-                l -= 1;
-
-                // Split nibbles
-                v = (((v << 12) | v) >> 4) & 0x0f0f;
-
-                // >= 10
-                let mut f = v.wrapping_add(bcast_u8x2(6));
-                f >>= 4;
-                f &= bcast_u8x2(1);
-
-                // Digits
-                let mut t = v.wrapping_add(bcast_u8x2(b'0'));
-
-                // Tens (uppercase)
-                t = t.wrapping_add(f * u16::from(b'A' - b'0' - 10));
-
-                // Write
-                *o = t as u8;
-                *o.add(1) = (t >> 8) as u8;
-                o = o.add(2);
-            }
+            fmt_hex_tail(o, i, l);
         }
     }
-}
-
-const fn bcast_u8x2(v: u8) -> u16 {
-    v as u16 * 0x0101
 }

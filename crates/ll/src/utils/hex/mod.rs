@@ -1,4 +1,6 @@
 //! Format byte slice into hexadecimal string.
+#![allow(clippy::many_single_char_names)]
+#![allow(clippy::wildcard_imports)]
 
 #[cfg(target_arch = "aarch64")]
 pub mod aarch64;

@@ -7,7 +7,8 @@ pub mod hex;
 
 use std::debug_assert_matches;
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::mem::{MaybeUninit, transmute};
+use std::mem::MaybeUninit;
+use std::ptr::from_ref;
 use std::str::{from_utf8, from_utf8_unchecked};
 
 use base64ct::{Base64, Encoding};
@@ -39,6 +40,7 @@ pub type RelayIdEd = [u8; 32];
 /// println!("{}", print_hex(&[0xaa; 100]));
 /// ```
 #[inline]
+#[must_use]
 pub const fn print_hex(s: &[u8]) -> impl '_ + Display {
     struct S<'a>(&'a [u8]);
 
@@ -50,7 +52,7 @@ pub const fn print_hex(s: &[u8]) -> impl '_ + Display {
                 let a = &mut a[..s.len() * 2];
                 hex::fmt_hex(a, s);
                 // SAFETY: Array is initialized.
-                let s = unsafe { transmute::<&[MaybeUninit<u8>], &[u8]>(a) };
+                let s = unsafe { &*(from_ref(a) as *const [u8]) };
                 debug_assert_matches!(from_utf8(s), Ok(_));
                 // SAFETY: Hex string is ASCII.
                 let s = unsafe { from_utf8_unchecked(s) };
@@ -75,6 +77,7 @@ pub const fn print_hex(s: &[u8]) -> impl '_ + Display {
 /// println!("Relay ID: {}", print_relay_id(&[0xaa; _]));
 /// ```
 #[inline]
+#[must_use]
 pub const fn print_relay_id(key: &RelayId) -> impl '_ + Display {
     struct S<'a>(&'a RelayId);
 
@@ -83,7 +86,7 @@ pub const fn print_relay_id(key: &RelayId) -> impl '_ + Display {
             let mut a = [const { MaybeUninit::<u8>::uninit() }; 40];
             hex::fmt_hex(&mut a, self.0);
             // SAFETY: Array is initialized.
-            let s = unsafe { transmute::<&[MaybeUninit<u8>], &[u8]>(&a) };
+            let s = unsafe { &*(from_ref(&a) as *const [MaybeUninit<u8>] as *const [u8]) };
             debug_assert_matches!(from_utf8(s), Ok(_));
             // SAFETY: Hex string is ASCII.
             let s = unsafe { from_utf8_unchecked(s) };
@@ -105,6 +108,7 @@ pub const fn print_relay_id(key: &RelayId) -> impl '_ + Display {
 /// println!("Relay ID: {}", print_relay_id_ed(&[0xaa; _]));
 /// ```
 #[inline]
+#[must_use]
 pub const fn print_relay_id_ed(key: &RelayIdEd) -> impl '_ + Display {
     struct S<'a>(&'a RelayIdEd);
 
