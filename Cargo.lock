@@ -777,6 +777,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "onioncloud-ll-circuit-fuzz"
+version = "0.0.0"
+dependencies = [
+ "arbitrary",
+ "libfuzzer-sys",
+ "onioncloud-ll-circuit",
+ "tracing",
+]
+
+[[package]]
 name = "onioncloud-ll-crypto"
 version = "0.1.0"
 dependencies = [

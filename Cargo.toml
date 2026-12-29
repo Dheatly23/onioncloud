@@ -8,6 +8,7 @@ members = [
   "crates/ll-channel",
   "crates/ll-channel/fuzz",
   "crates/ll-circuit",
+  "crates/ll-circuit/fuzz",
   "crates/ll-crypto",
   "crates/ll-crypto/fuzz",
   "crates/ll-relay-cell",

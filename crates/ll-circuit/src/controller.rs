@@ -74,10 +74,16 @@ impl<C> CircuitController<C> {
         let Some(v) = self.map.remove(&circ_id) else {
             return;
         };
-        if v.timeout.is_some() {
-            heap_remove(&self.heap, (&*v).into());
+        if let Some(t) = v.timeout {
+            heap_remove(&self.heap, (&*v).into(), t);
         }
-        drop(v);
+        debug_assert_matches!(
+            unsafe { &*self.heap.get() }
+                .iter()
+                .enumerate()
+                .find(|(_, t)| **t == NonNull::from(&*v)),
+            None
+        );
     }
 
     pub fn iter(&mut self) -> impl Iterator<Item = CircuitControllerItem<'_, C>> {
@@ -107,7 +113,7 @@ impl<C> CircuitController<C> {
     /// **Only used for testing and fuzzing.**
     #[cfg(any(test, fuzzing))]
     #[expect(nonstandard_style)]
-    pub fn __test__verify_heap_invariant(&self) {
+    pub fn __test__verify_heap_invariant(&self, epoch: Instant) {
         let heap = unsafe { &*self.heap.get() };
         for (k, v) in self.map.iter() {
             if v.timeout.is_none() {
@@ -139,7 +145,12 @@ impl<C> CircuitController<C> {
                 let Some(t2) = t2 else {
                     panic!("timeout of index {j} is None");
                 };
-                assert!(t1 <= t2, "error at index {i} and {j} ({t1:?} > {t2:?})");
+                assert!(
+                    t1 <= t2,
+                    "error at index {i} and {j} ({:?} > {:?})",
+                    t1 - epoch,
+                    t2 - epoch
+                );
             }
         }
     }
@@ -250,26 +261,27 @@ impl<C> CircuitControllerItem<'_, C> {
     }
 
     fn set_timeout(&mut self, timeout: Option<Instant>) {
+        let r = NonNull::from(&*self.inner);
         let this = self.inner.as_mut().project();
         let p = this.timeout;
         match (&*p, timeout) {
             (None, t @ Some(_)) => {
                 *p = t;
-                heap_insert(self.heap, (&*self.inner).into());
+                heap_insert(self.heap, r);
             }
-            (Some(_), None) => {
+            (&Some(t), None) => {
                 *p = None;
-                heap_remove(self.heap, (&*self.inner).into());
+                heap_remove(self.heap, r, t);
             }
             (Some(a), Some(b)) => match (*a).cmp(&b) {
                 Equal => (),
                 Less => {
                     *p = Some(b);
-                    heap_up(self.heap, this.heap_ix.get());
+                    heap_down(self.heap, this.heap_ix.get());
                 }
                 Greater => {
                     *p = Some(b);
-                    heap_down(self.heap, this.heap_ix.get());
+                    heap_up(self.heap, this.heap_ix.get());
                 }
             },
             (None, None) => (),
@@ -309,40 +321,52 @@ fn heap_up<C>(heap: &Heap<C>, ix: usize) {
             break;
         }
         // SAFETY: Controller is mutably borrowed.
-        unsafe { heap[j].as_ref().heap_ix.replace(i) };
+        unsafe { heap[j].as_ref().heap_ix.set(i) };
         heap.swap(i, j);
         i = j;
     }
     // SAFETY: Controller is mutably borrowed.
-    unsafe { heap[i].as_ref().heap_ix.replace(i) };
+    unsafe { heap[i].as_ref().heap_ix.set(i) };
 }
 
+#[expect(clippy::many_single_char_names)]
 fn heap_down<C>(heap: &Heap<C>, ix: usize) {
     // SAFETY: Controller is mutably borrowed.
     let heap = unsafe { &mut *heap.get() };
     let mut i = ix;
-    'outer: loop {
-        let j = child_ix(i);
-        // SAFETY: Controller is mutably borrowed.
-        let a = unsafe { &heap[i].as_ref().timeout };
-        for j in j..=j + 1 {
-            if j >= heap.len() {
-                break 'outer;
-            }
-            // SAFETY: Controller is mutably borrowed.
-            let b = unsafe { &heap[j].as_ref().timeout };
-            if *a <= *b {
-                continue;
-            }
-            // SAFETY: Controller is mutably borrowed.
-            unsafe { heap[j].as_ref().heap_ix.replace(i) };
-            heap.swap(i, j);
-            i = j;
+    loop {
+        let mut j = child_ix(i);
+        if j >= heap.len() {
             break;
         }
+
+        // SAFETY: Controller is mutably borrowed.
+        let a = unsafe { &heap[i].as_ref().timeout };
+
+        // SAFETY: Controller is mutably borrowed.
+        let t = unsafe { &heap[j].as_ref().timeout };
+        let mut b = (*a > *t).then_some(t);
+
+        if j + 1 < heap.len() {
+            // SAFETY: Controller is mutably borrowed.
+            let t = unsafe { &heap[j + 1].as_ref().timeout };
+            if *b.unwrap_or(a) > *t {
+                j += 1;
+                b = Some(t);
+            }
+        }
+
+        if b.is_none() {
+            break;
+        }
+
+        // SAFETY: Controller is mutably borrowed.
+        unsafe { heap[j].as_ref().heap_ix.set(i) };
+        heap.swap(i, j);
+        i = j;
     }
     // SAFETY: Controller is mutably borrowed.
-    unsafe { heap[i].as_ref().heap_ix.replace(i) };
+    unsafe { heap[i].as_ref().heap_ix.set(i) };
 }
 
 fn heap_insert<C>(heap: &Heap<C>, p: NonNull<Inner<C>>) {
@@ -353,7 +377,7 @@ fn heap_insert<C>(heap: &Heap<C>, p: NonNull<Inner<C>>) {
     heap_up(heap, i);
 }
 
-fn heap_remove<C>(heap: &Heap<C>, p: NonNull<Inner<C>>) {
+fn heap_remove<C>(heap: &Heap<C>, p: NonNull<Inner<C>>, old: Instant) {
     // SAFETY: Controller is mutably borrowed.
     let v = unsafe { &mut *heap.get() };
     // SAFETY: Controller is mutably borrowed.
@@ -363,12 +387,14 @@ fn heap_remove<C>(heap: &Heap<C>, p: NonNull<Inner<C>>) {
     if i >= v.len() {
         return;
     }
+    debug_assert_ne!(p, v[i]);
     // SAFETY: Controller is mutably borrowed.
-    let (old, new) = unsafe { (&p.as_ref().timeout, &v[i].as_ref().timeout) };
-    match old.cmp(new) {
+    let new = unsafe { &v[i].as_ref().timeout };
+    match new.cmp(&Some(old)) {
         Less => heap_up(heap, i),
         Greater => heap_down(heap, i),
-        Equal => (),
+        // SAFETY: Controller is mutably borrowed.
+        Equal => unsafe { v[i].as_ref().heap_ix.set(i) },
     }
 }
 
@@ -386,7 +412,7 @@ mod tests {
         #[instrument]
         fn run() {
             let controller = CircuitController::<()>::default();
-            controller.__test__verify_heap_invariant();
+            controller.__test__verify_heap_invariant(Instant::now());
             assert_eq!(controller.min_timeout(), None);
         }
 
@@ -407,7 +433,7 @@ mod tests {
             assert_eq!(item.inner.timeout, None);
 
             info!("verifying");
-            controller.__test__verify_heap_invariant();
+            controller.__test__verify_heap_invariant(Instant::now());
             assert_eq!(controller.min_timeout(), None);
         }
 
@@ -429,7 +455,7 @@ mod tests {
             assert_eq!(item.inner.timeout, Some(time));
 
             info!("verifying");
-            controller.__test__verify_heap_invariant();
+            controller.__test__verify_heap_invariant(time);
             assert_eq!(controller.min_timeout(), Some(time));
         }
 
@@ -459,7 +485,7 @@ mod tests {
             assert_eq!(item.inner.timeout, Some(t2));
 
             info!("verifying");
-            controller.__test__verify_heap_invariant();
+            controller.__test__verify_heap_invariant(t1);
             assert_eq!(controller.min_timeout(), Some(t1));
         }
 
@@ -489,7 +515,7 @@ mod tests {
             assert_eq!(item.inner.timeout, Some(t2));
 
             info!("verifying");
-            controller.__test__verify_heap_invariant();
+            controller.__test__verify_heap_invariant(t2);
             assert_eq!(controller.min_timeout(), Some(t2));
         }
 
