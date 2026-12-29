@@ -767,6 +767,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "futures-core",
+ "onioncloud-ll-cell",
  "onioncloud-runtime",
  "onioncloud-tart",
  "pin-project",

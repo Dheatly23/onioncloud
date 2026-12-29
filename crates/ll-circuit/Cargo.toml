@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 futures-core.workspace = true
+onioncloud-ll-cell.workspace = true
 onioncloud-runtime.workspace = true
 pin-project.workspace = true
 thiserror.workspace = true
@@ -28,3 +29,7 @@ workspace = true
 features = [
   "trace",
 ]
+
+[lints.rust.unexpected_cfgs]
+level = "deny"
+check-cfg = ["cfg(fuzzing)"]
