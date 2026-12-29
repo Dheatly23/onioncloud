@@ -337,7 +337,7 @@ pub struct ShutdownHandle<'a, 'b, R, E> {
     rt: &'a R,
 
     /// Shutdown cause.
-    ty: ShutdownCause<&'a E>,
+    ty: ShutdownCause<'a, E>,
 
     _phantom: PhantomData<*mut u8>,
 }
@@ -345,16 +345,54 @@ pub struct ShutdownHandle<'a, 'b, R, E> {
 /// Shutdown cause.
 #[derive(Debug)]
 #[non_exhaustive]
-pub enum ShutdownCause<E> {
+pub enum ShutdownCause<'a, E> {
     /// Error happened.
-    Error(E),
+    Error(&'a E),
+    /// Unknown error happened.
+    UnknownError(&'a (dyn 'static + Error)),
     /// Socket unexpectedly closed.
     SocketClosed,
     /// Graceful shutdown requested.
     GracefulShutdown,
 }
 
-impl<'a, 'b, R, E> ShutdownHandle<'a, 'b, R, E> {
+impl<'a, E> ShutdownCause<'a, E> {
+    /// Reborrow.
+    #[inline]
+    #[must_use]
+    pub fn reborrow(&self) -> ShutdownCause<'_, E> {
+        match *self {
+            Self::Error(e) => ShutdownCause::Error(e),
+            Self::UnknownError(e) => ShutdownCause::UnknownError(e),
+            Self::SocketClosed => ShutdownCause::SocketClosed,
+            Self::GracefulShutdown => ShutdownCause::GracefulShutdown,
+        }
+    }
+
+    /// Cast error type.
+    #[inline]
+    #[must_use]
+    pub fn cast<E2>(self) -> ShutdownCause<'a, E2>
+    where
+        E: 'static + Error,
+        E2: 'static + Error,
+    {
+        match self {
+            Self::Error(e) => match (e as &dyn Error).downcast_ref::<E2>() {
+                Some(e) => ShutdownCause::Error(e),
+                None => ShutdownCause::UnknownError(e),
+            },
+            Self::UnknownError(e) => match e.downcast_ref::<E2>() {
+                Some(e) => ShutdownCause::Error(e),
+                None => ShutdownCause::UnknownError(e),
+            },
+            Self::SocketClosed => ShutdownCause::SocketClosed,
+            Self::GracefulShutdown => ShutdownCause::GracefulShutdown,
+        }
+    }
+}
+
+impl<'b, R, E> ShutdownHandle<'_, 'b, R, E> {
     /// Gets async context.
     #[inline]
     #[must_use]
@@ -379,8 +417,8 @@ impl<'a, 'b, R, E> ShutdownHandle<'a, 'b, R, E> {
     /// Gets shutdown cause.
     #[inline]
     #[must_use]
-    pub fn cause(&self) -> &ShutdownCause<&'a E> {
-        &self.ty
+    pub fn cause(&self) -> ShutdownCause<'_, E> {
+        self.ty.reborrow()
     }
 }
 
@@ -397,7 +435,7 @@ pub struct ShutdownHandleBuilder<'a, 'b, R, E> {
     rt: Option<&'a R>,
 
     /// Shutdown type.
-    ty: Option<ShutdownCause<&'a E>>,
+    ty: Option<ShutdownCause<'a, E>>,
 
     built: bool,
 
@@ -460,7 +498,7 @@ impl<'a, 'b, R, E> ShutdownHandleBuilder<'a, 'b, R, E> {
     ///
     /// Panics if it has been set.
     #[inline]
-    pub fn cause(&mut self, ty: ShutdownCause<&'a E>) -> &mut Self {
+    pub fn cause(&mut self, ty: ShutdownCause<'a, E>) -> &mut Self {
         assert!(self.ty.is_none(), "shutdown causehas already been set");
         self.ty = Some(ty);
         self
